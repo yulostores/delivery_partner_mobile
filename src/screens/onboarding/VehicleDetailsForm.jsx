@@ -53,6 +53,48 @@ function SegmentedControl({ options, value, onChange }) {
   );
 }
 
+// Veg / Non-veg fleet, asked once at onboarding. Veg riders carry a dedicated bag and get the orders
+// where a customer asked for a veg-only rider; Non-veg ('standard' on the server) deliver everything.
+const FLEET_OPTIONS = [
+  { value: "veg", label: "Veg", hint: "Veg-Only Fleet — veg orders, carried in a dedicated veg bag" },
+  { value: "standard", label: "Non-veg", hint: "Standard Fleet — all orders, veg and non-veg" },
+];
+
+function FleetChoice({ value, onChange }) {
+  return (
+    <View className="flex-row gap-3">
+      {FLEET_OPTIONS.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected }}
+            className={cn(
+              "flex-1 gap-1 rounded-2xl border p-3",
+              selected ? "border-2 border-primary bg-primary-tint" : "border-border bg-white",
+            )}
+          >
+            <View className="flex-row items-center gap-2">
+              <View
+                className={cn(
+                  "h-4 w-4 items-center justify-center rounded-full border-2",
+                  selected ? "border-primary" : "border-muted-foreground",
+                )}
+              >
+                {selected && <View className="h-2 w-2 rounded-full bg-primary" />}
+              </View>
+              <Text className="font-jakarta-semibold text-sm">{option.label}</Text>
+            </View>
+            <Text className="text-xs text-muted-foreground">{option.hint}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 // The minimum the review needs: what the vehicle is and its registration. A non-RTO EV (low-speed
 // scooter) has no registration, so for it only the model is asked for. The server refuses a
 // submission without these too (onboarding.controller.js submitForReview).
@@ -76,6 +118,9 @@ export default function VehicleDetailsForm() {
     queryFn: () => client.get("/partner/profile"),
   });
   const vehicle = profile?.partner?.vehicle;
+  // The fleet is only asked during onboarding; after approval it changes through a fleet change
+  // request (Profile), so the post-approval edit form doesn't show it.
+  const askFleet = !fromProfile && profile?.partner?.verificationStatus !== "approved";
 
   const [type, setType] = useState(VEHICLE_TYPES[0].value);
   const [model, setModel] = useState("");
@@ -87,6 +132,8 @@ export default function VehicleDetailsForm() {
   // Named `insuranceNumber` (not `insurancePolicyNumber`) to match the backend field.
   const [insuranceNumber, setInsuranceNumber] = useState("");
   const [insuranceValidTill, setInsuranceValidTill] = useState(null);
+  // null until the rider picks one — there is no default, they must choose.
+  const [fleetType, setFleetType] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -101,8 +148,11 @@ export default function VehicleDetailsForm() {
   // Filled from the profile once — re-filling on every refetch overwrote what the rider had typed.
   const seededRef = useRef(false);
   useEffect(() => {
-    if (!vehicle || seededRef.current) return;
+    if (!profile?.partner || seededRef.current) return;
     seededRef.current = true;
+    // A choice made earlier (coming back to this step) is shown again; never one nobody made.
+    if (profile.partner.fleetTypeChosenAt) setFleetType(profile.partner.fleetType ?? null);
+    if (!vehicle) return;
     setType(vehicle.type ?? VEHICLE_TYPES[0].value);
     setModel(vehicle.model ?? "");
     setNumber(vehicle.number ?? "");
@@ -110,14 +160,15 @@ export default function VehicleDetailsForm() {
     setInsuranceProvider(vehicle.insuranceProvider ?? "");
     setInsuranceNumber(vehicle.insuranceNumber ?? "");
     setInsuranceValidTill(vehicle.insuranceValidTill ? new Date(vehicle.insuranceValidTill) : null);
-  }, [vehicle]);
+  }, [profile, vehicle]);
 
   async function handleSubmit() {
     // See PersonalInformation.jsx's identical guard — a failed hydrate would leave every field
     // blank while the partner's real saved vehicle data is untouched server-side; submitting
     // anyway would overwrite it with empty strings.
     if (profileError) return;
-    const validationError = validateVehicle({ type, model, number });
+    const validationError =
+      askFleet && !fleetType ? "Choose Veg or Non-veg." : validateVehicle({ type, model, number });
     if (validationError) {
       setError(validationError);
       return;
@@ -135,6 +186,7 @@ export default function VehicleDetailsForm() {
           insuranceNumber,
           insuranceValidTill: toDateOnlyString(insuranceValidTill),
         },
+        ...(askFleet ? { fleetType } : {}),
       });
       // See PersonalInformation.jsx's identical fix — without this, Profile's VehicleDetails
       // screen (same query key) would keep showing pre-edit values for up to staleTime.
@@ -167,6 +219,12 @@ export default function VehicleDetailsForm() {
               <View className="h-full rounded-full bg-primary" style={{ width: "75%" }} />
             </View>
           </View>
+        )}
+
+        {askFleet && (
+          <Field label="Which orders will you deliver?">
+            <FleetChoice value={fleetType} onChange={setFleetType} />
+          </Field>
         )}
 
         <Field label="Vehicle type">
