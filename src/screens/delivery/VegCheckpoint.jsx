@@ -1,45 +1,55 @@
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { Check } from "lucide-react-native";
+import { Leaf, ShieldCheck } from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import Screen from "@/components/ui/Screen";
+import Card from "@/components/ui/Card";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
+import { FormMessage } from "@/components/ui/Field";
+import CheckRow from "@/components/partner/CheckRow";
 import OtpInput from "@/components/partner/OtpInput";
-import { cn } from "@/lib/utils";
+import PhotoProofCard from "@/components/partner/PhotoProofCard";
+import ProofCamera from "@/components/partner/ProofCamera";
+import TripFormScreen from "@/components/partner/TripFormScreen";
 import client from "@/api/client";
+import { setProof, useProof } from "@/api/photoProof";
 import { isOrderGone, leaveGoneOrder } from "@/lib/orderGone";
 import { goToTab } from "@/navigation/tabs";
+import { palette } from "@/theme/tokens";
 
 // Matches server/controllers/partner/order.controller.js's packagingChecklist fields exactly
-// (sealIntact, tempBagUsed). The old second item, "No other order in bag", didn't correspond to
-// either backend field — tempBagUsed means a certified insulated bag was used (see
-// IncomingOrder.jsx's "use your certified bag" copy for veg orders), a different fact entirely.
-// Relabeled so the checkbox the partner taps actually matches what gets sent.
+// (sealIntact, tempBagUsed). tempBagUsed means a certified insulated bag was used.
 const CHECKLIST_ITEMS = [
   { key: "sealIntact", label: "Sealed veg packaging verified" },
   { key: "tempBagUsed", label: "Used certified insulated bag" },
 ];
 
-// Reached from GoToPickup once the partner arrives at the restaurant. Renders
-// two Figma frames from one component, same pattern as IncomingOrder.jsx's
-// veg/standard split: "14 – Veg Checkpoint" adds a packaging-verification
-// checklist between the order items and the OTP entry; "14 – Regular order
-// Checkpoint" goes straight from items to OTP. Both are driven by
-// `order.fleetType`, so GoToPickup can route here for either fleet without
-// needing a second registered route — see the routing note in GoToPickup.jsx.
+// "At the restaurant" (prototype `#s-restaurant`; spec Flow 3). Reached from the pickup map.
+// "Confirm pickup" unlocks only when, in this order: every item is ticked, the veg packaging
+// checklist is done (veg-fleet riders only — the backend requires it then, per
+// req.partner.fleetType), the 4-digit pickup code is in, and the sealed-bag photo is added or
+// skipped. The line above the button says what's next.
+//
+// The item ticks and the photo are on the phone only. The real call is unchanged:
+// POST /partner/orders/:id/verify-pickup { otp, packagingChecklist? } — the photo is never sent
+// and never waits on a network (src/api/photoProof.js).
 export default function VegCheckpoint() {
   const navigation = useNavigation();
   const { params } = useRoute();
   const order = params?.order;
   const isVeg = order?.fleetType === "veg";
+  const items = order?.items ?? [];
 
+  const [ticked, setTicked] = useState(() => items.map(() => false));
   const [checklist, setChecklist] = useState({ sealIntact: false, tempBagUsed: false });
   const [otp, setOtp] = useState("");
+  const [errorKey, setErrorKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const proof = useProof(order?.orderId, "pick");
 
   useEffect(() => {
     if (!order) goToTab("HomeOffline");
@@ -47,24 +57,28 @@ export default function VegCheckpoint() {
 
   if (!order) return null;
 
-  const allChecked = Object.values(checklist).every(Boolean);
-  const checklistPending = isVeg && !allChecked;
-  const canConfirm = !checklistPending && otp.length === 4 && !submitting;
+  const left = ticked.filter((t) => !t).length;
+  const checklistPending = isVeg && !Object.values(checklist).every(Boolean);
+  const codePending = otp.length !== 4;
+  const photoPending = !proof;
+  const ready = left === 0 && !checklistPending && !codePending && !photoPending;
 
-  function toggleChecklist(key) {
-    setChecklist((prev) => ({ ...prev, [key]: !prev[key] }));
-  }
+  let help = null;
+  if (left > 0) help = `Tick ${left} more item${left === 1 ? "" : "s"} to continue`;
+  else if (checklistPending) help = "Complete the veg packaging checklist";
+  else if (codePending) help = "Enter the 4-digit pickup code";
+  else if (photoPending) help = "Take a photo of the sealed bag to continue";
+  // The photo is the last thing missing: the hint becomes a link that opens the camera.
+  const helpOpensCamera = left === 0 && !checklistPending && !codePending && photoPending;
 
   async function handleConfirm() {
-    if (!canConfirm) return;
+    if (!ready || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
       await client.post(`/partner/orders/${order.orderId}/verify-pickup`, {
         otp,
-        // Only sent for veg orders — the backend only requires it then (per req.partner.fleetType),
-        // and sending it harmlessly for standard orders is fine too, but there's nothing to send
-        // if the checklist was never shown.
+        // Only sent for veg-fleet riders — the backend only requires it then.
         ...(isVeg ? { packagingChecklist: checklist } : {}),
       });
       navigation.navigate("DeliveryNavigate", { order });
@@ -72,7 +86,9 @@ export default function VegCheckpoint() {
       if (isOrderGone(err)) {
         leaveGoneOrder(err.code);
       } else if (err.code === "INVALID_OTP") {
-        setError("Incorrect pickup OTP — check the code and try again.");
+        setOtp("");
+        setErrorKey((k) => k + 1);
+        setError("Incorrect pickup code — check with the staff and try again.");
       } else if (err.code === "CHECKLIST_INCOMPLETE") {
         setError("Complete the veg packaging checklist before confirming pickup.");
       } else {
@@ -84,71 +100,101 @@ export default function VegCheckpoint() {
   }
 
   return (
-    <Screen>
-      <AppBar title="At restaurant" />
-
-      <View className="w-full gap-4 px-6 pt-5">
-        <View className="w-full gap-3.5 rounded-[20px] bg-card px-4 py-3.5 shadow-md shadow-black/10">
-          <Text className="font-jakarta-semibold text-sm text-foreground">Order items</Text>
-          {(order.items ?? []).map((item, i) => (
-            <Text key={`${i}:${item.name}`} className="w-full text-sm text-foreground">
-              {item.name} × {item.qty}
-            </Text>
-          ))}
-        </View>
-
-        {isVeg && (
-          <View className="w-full gap-4 rounded-[20px] border-[1.5px] border-success bg-success-tint p-4 shadow-md shadow-black/10">
-            <Text className="font-jakarta-bold text-base text-[#17803d]">Veg pickup checklist</Text>
-            <View className="w-full gap-6">
-              {CHECKLIST_ITEMS.map(({ key, label }) => {
-                const checked = checklist[key];
-                return (
-                  <Pressable
-                    key={key}
-                    onPress={() => toggleChecklist(key)}
-                    className="w-full flex-row items-center gap-3"
-                  >
-                    <View
-                      className={cn(
-                        "size-7 items-center justify-center rounded-lg",
-                        checked ? "bg-success" : "border-2 border-border-strong bg-white",
-                      )}
-                    >
-                      {checked && <Check size={16} color="#ffffff" strokeWidth={3} />}
-                    </View>
-                    <Text className="flex-1 font-jakarta-medium text-sm text-foreground">
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+    <>
+      <TripFormScreen
+        title="At the restaurant"
+        subtitle={order.restaurantName ?? undefined}
+        step={0}
+        cod={order.payment === "cod"}
+        help={help}
+        helpAction={helpOpensCamera ? () => setCameraOpen(true) : undefined}
+        footer={
+          <Button disabled={!ready} loading={submitting} onPress={handleConfirm}>
+            Confirm pickup
+          </Button>
+        }
+      >
+        {items.length > 0 && (
+          <Card className="gap-3">
+            <View className="flex-row items-center justify-between">
+              <Text className="font-jakarta-bold text-label text-foreground">
+                Check items · {items.length - left}/{items.length}
+              </Text>
+              {isVeg && (
+                <Badge variant="success" icon={<Leaf size={14} color={palette.greenStrong} strokeWidth={1.8} />}>
+                  Veg
+                </Badge>
+              )}
             </View>
-          </View>
+            {items.map((item, i) => (
+              <CheckRow
+                key={`${i}:${item.name}`}
+                checked={ticked[i]}
+                lead={`${item.qty} ×`}
+                label={item.name}
+                onPress={() => setTicked((prev) => prev.map((v, j) => (j === i ? !v : v)))}
+              />
+            ))}
+          </Card>
         )}
 
-        <View className="w-full gap-2 rounded-[20px] bg-card px-4 py-3.5 shadow-md shadow-black/10">
-          <Text className="font-jakarta-semibold text-sm text-foreground">Enter pickup OTP</Text>
+        {isVeg && (
+          <Card className="gap-[10px] border-success bg-success-tint">
+            <View className="flex-row items-center gap-2">
+              <Leaf size={18} color={palette.greenStrong} strokeWidth={1.8} />
+              <Text className="font-jakarta-bold text-label text-success-strong">Veg packaging checklist</Text>
+            </View>
+            {CHECKLIST_ITEMS.map(({ key, label }) => (
+              <CheckRow
+                key={key}
+                checked={checklist[key]}
+                label={label}
+                onPress={() => setChecklist((prev) => ({ ...prev, [key]: !prev[key] }))}
+              />
+            ))}
+          </Card>
+        )}
+
+        <Card className="gap-3">
+          <Text className="font-jakarta-bold text-label text-foreground">Enter pickup code</Text>
+          <Text className="font-jakarta-medium text-caption text-ink-2">
+            Ask the restaurant staff for the 4-digit pickup code.
+          </Text>
           <OtpInput
             length={4}
             value={otp}
-            onChange={setOtp}
-            boxHeight={48}
-            className="justify-start"
-            accessibilityLabel="Pickup OTP"
+            onChange={(v) => {
+              setOtp(v);
+              if (error) setError(null);
+            }}
+            boxHeight={56}
+            boxWidth={null}
+            errorKey={errorKey}
+            accessibilityLabel="Pickup code"
           />
-        </View>
+        </Card>
 
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+        {/* Figma C2's seal reminder. Veg orders already tick "Sealed veg packaging verified" above. */}
+        {!isVeg && (
+          <View className="flex-row items-center gap-2 rounded-tile bg-warning-tint px-3 py-[10px]">
+            <ShieldCheck size={18} color={palette.amberStrong} strokeWidth={1.8} />
+            <Text className="flex-1 font-jakarta-semibold text-caption text-warning-strong">
+              Check the seal is intact before you leave
+            </Text>
+          </View>
+        )}
 
-        <Button variant={canConfirm ? "default" : "disabled"} disabled={!canConfirm} onPress={handleConfirm}>
-          {submitting
-            ? "Verifying…"
-            : checklistPending
-              ? "Confirm pickup — complete checklist first"
-              : "Confirm pickup"}
-        </Button>
-      </View>
-    </Screen>
+        <PhotoProofCard kind="pick" value={proof} onPress={() => setCameraOpen(true)} />
+
+        {error && <FormMessage>{error}</FormMessage>}
+      </TripFormScreen>
+
+      <ProofCamera
+        kind="pick"
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onResult={(value) => setProof(order.orderId, "pick", value)}
+      />
+    </>
   );
 }

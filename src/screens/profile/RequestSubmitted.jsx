@@ -1,131 +1,106 @@
 import { useState } from "react";
-import { View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { ScrollView, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { Clock } from "lucide-react-native";
+import Animated from "react-native-reanimated";
+import { Check, Clock, X } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
 import AppBar from "@/components/partner/AppBar";
+import Timeline from "@/components/partner/Timeline";
 import client from "@/api/client";
+import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
+import { enter } from "@/motion";
 import { goToTab } from "@/navigation/tabs";
+import { palette } from "@/theme/tokens";
 
-const STEPS = [
-  { label: "Submitted", align: "left" },
-  { label: "Under review", align: "center" },
-  { label: "Decision", align: "right" },
-];
+const FLEET_LABEL = { veg: "Veg-only fleet", standard: "Standard fleet" };
+const STATUS_LABEL = { pending: "Under review", approved: "Approved", rejected: "Not approved" };
 
-const FLEET_LABEL = { veg: "Veg-Only Fleet", standard: "Standard Fleet" };
-
+// Fleet change request status: the latest request from GET /partner/fleet-change-requests (the
+// first row is the current one), shown on the same timeline as the onboarding review.
 export default function RequestSubmitted() {
-  const navigation = useNavigation();
   const [showDetails, setShowDetails] = useState(false);
-
   const { data } = useQuery({
     queryKey: ["partner", "fleet-change-requests"],
     queryFn: () => client.get("/partner/fleet-change-requests"),
   });
-  // Most recent entry (first page, first row) IS the current pending request when one exists —
-  // matches the backend's own doc comment on getFleetChangeRequests.
   const request = data?.rows?.[0];
-  const expectedResponseHours = data?.expectedResponseHours;
+  const hours = data?.expectedResponseHours;
+  const status = request?.status ?? "pending";
+  const decided = status === "approved" || status === "rejected";
+
+  const steps = [
+    { title: "Submitted", detail: request ? formatDateTime(request.createdAt) : "", state: "done" },
+    {
+      title: "Under review",
+      detail: decided ? "Done" : hours != null ? `Ops responds within ${hours} hours` : "Ops is reviewing it",
+      state: decided ? "done" : "now",
+    },
+    { title: "Decision", detail: decided ? STATUS_LABEL[status] : "We'll notify you", state: decided ? "done" : "todo" },
+  ];
+
+  const badge =
+    status === "approved"
+      ? { Icon: Check, bg: "bg-success-tint", color: palette.green, title: "Fleet change approved" }
+      : status === "rejected"
+        ? { Icon: X, bg: "bg-destructive-tint", color: palette.red, title: "Fleet change not approved" }
+        : { Icon: Clock, bg: "bg-warning-tint", color: palette.amberStrong, title: "Change request submitted" };
+
+  const rows = request
+    ? [
+        ["Current fleet", FLEET_LABEL[request.currentFleetType]],
+        ["Requesting", FLEET_LABEL[request.requestedFleetType]],
+        ["Reason", request.reason],
+        request.notes && ["Notes", request.notes],
+        ["Status", STATUS_LABEL[request.status] ?? request.status],
+      ].filter(Boolean)
+    : [];
 
   return (
-    <Screen edges={["top"]}>
-      <AppBar title="Request status" />
-
-      <View className="w-full flex-1 items-center gap-8 px-6 pt-12">
-        <View className="size-20 items-center justify-center rounded-2xl bg-warning-tint">
-          <Clock size={40} color="#f59e0b" />
-        </View>
-
-        <View className="items-center gap-1.5">
-          <Text className="text-center font-jakarta-bold text-xl text-foreground">
-            Change request submitted
+    <Screen edges={["top", "bottom"]}>
+      <AppBar title="Request status" onBack={() => goToTab("Profile")} />
+      <ScrollView contentContainerClassName="gap-5 px-6 pb-6 pt-4" showsVerticalScrollIndicator={false}>
+        <Animated.View entering={enter.pop()} className={cn("size-20 items-center justify-center self-center rounded-panel", badge.bg)}>
+          <badge.Icon size={38} color={badge.color} strokeWidth={1.8} />
+        </Animated.View>
+        <Animated.View entering={enter.rise({ delay: 150 })} className="items-center gap-1.5">
+          <Text accessibilityRole="header" className="text-center font-jakarta-bold text-title text-foreground">
+            {badge.title}
           </Text>
-          <Text className="text-center text-base text-muted-foreground">
-            Our ops team is reviewing your request and will get back to you
-            {expectedResponseHours != null ? ` within ${expectedResponseHours} hours` : ""}.
-          </Text>
-        </View>
+          {!decided ? (
+            <Text className="text-center text-label text-ink-2">
+              Our ops team is reviewing your request{hours != null ? ` and will get back to you within ${hours} hours` : ""}.
+            </Text>
+          ) : null}
+        </Animated.View>
 
-        <View className="w-full pt-12">
-          <View className="w-full flex-row items-center">
-            <View className="size-3 rounded-full bg-success" />
-            <View className="h-0.5 flex-1 bg-success" />
-            <View className="size-3.5 rounded-full bg-warning" />
-            <View className="h-0.5 flex-1 bg-border-strong" />
-            <View className="size-3 rounded-full border border-border-strong bg-white" />
-          </View>
-          <View className="w-full flex-row justify-between pt-2">
-            {STEPS.map((step) => (
-              <Text
-                key={step.label}
-                className={
-                  step.align === "left"
-                    ? "font-jakarta-medium text-xs text-success"
-                    : step.align === "center"
-                      ? "font-jakarta-medium text-xs text-warning"
-                      : "font-jakarta-medium text-xs text-muted-foreground"
-                }
-              >
-                {step.label}
-              </Text>
-            ))}
-          </View>
-        </View>
+        <Card>
+          <Timeline steps={steps} />
+        </Card>
 
-        {showDetails && request && (
-          <Card className="w-full gap-2.5">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-muted-foreground">Current fleet</Text>
-              <Text className="text-sm text-foreground">{FLEET_LABEL[request.currentFleetType]}</Text>
-            </View>
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-muted-foreground">Requesting</Text>
-              <Text className="text-sm text-foreground">{FLEET_LABEL[request.requestedFleetType]}</Text>
-            </View>
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-muted-foreground">Reason</Text>
-              <Text className="text-sm text-foreground">{request.reason}</Text>
-            </View>
-            {request.notes && (
-              <View className="flex-row items-center justify-between">
-                <Text className="text-sm text-muted-foreground">Notes</Text>
-                <Text className="text-sm text-foreground">{request.notes}</Text>
-              </View>
-            )}
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-muted-foreground">Submitted</Text>
-              <Text className="text-sm text-foreground">{formatDateTime(request.createdAt)}</Text>
-            </View>
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-muted-foreground">Status</Text>
-              <Text className="text-sm text-foreground">{request.status}</Text>
-            </View>
-          </Card>
-        )}
+        {showDetails && request ? (
+          <Animated.View entering={enter.rise({ distance: 8 })}>
+            <Card className="gap-[10px]">
+              {rows.map(([label, value]) => (
+                <View key={label} className="flex-row items-start justify-between gap-3">
+                  <Text className="text-label text-ink-2">{label}</Text>
+                  <Text className="flex-1 text-right font-jakarta-semibold text-label text-foreground">{value}</Text>
+                </View>
+              ))}
+            </Card>
+          </Animated.View>
+        ) : null}
+      </ScrollView>
 
-        <View className="flex-1" />
-
-        <View className="w-full gap-3">
-          <Button className="w-full" onPress={() => goToTab("Profile")}>
-            Back to profile
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-full"
-            disabled={!request}
-            onPress={() => setShowDetails((v) => !v)}
-          >
-            {showDetails ? "Hide request details" : "View request details"}
-          </Button>
-        </View>
+      <View className="gap-[10px] px-6 pb-4 pt-2">
+        <Button onPress={() => goToTab("Profile")}>Back to profile</Button>
+        <Button variant="secondary" disabled={!request} onPress={() => setShowDetails((v) => !v)}>
+          {showDetails ? "Hide request details" : "View request details"}
+        </Button>
       </View>
     </Screen>
   );

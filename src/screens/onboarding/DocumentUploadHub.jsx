@@ -1,97 +1,117 @@
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import { Camera, Check, CreditCard, FileText, IdCard, ShieldCheck } from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import Screen from "@/components/ui/Screen";
+import Card from "@/components/ui/Card";
+import { FormMessage } from "@/components/ui/Field";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
 import DocumentRow from "@/components/partner/DocumentRow";
+import OnboardingLayout, { PageTitle } from "@/components/partner/OnboardingLayout";
 import ProgressBar from "@/components/partner/ProgressBar";
+import StepHeader from "@/components/partner/StepHeader";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { DOCUMENT_TYPES } from "@/mocks/fixtures";
+import { palette } from "@/theme/tokens";
+
+// Prototype "docs": a progress card ("3 of 5 added" + chip + green meter) above one card listing
+// every document with its status. Tapping a row opens the camera for it.
+
+const DOC_LOOK = {
+  aadhar_card: { icon: IdCard, hint: "Photo of the front side" },
+  driving_license: { icon: CreditCard, hint: "Photo of the front side" },
+  vehicle_rc: { icon: FileText, hint: "Registration certificate" },
+  insurance_document: { icon: ShieldCheck, hint: "Policy page with your name" },
+  profile_photo: { icon: Camera, hint: "Live photo, face clearly visible" },
+};
 
 export default function DocumentUploadHub() {
   const navigation = useNavigation();
   const { params } = useRoute();
-  // Reused as a post-approval re-upload screen from Profile > Documents Uploaded' "Request
-  // Changes" — see PersonalInformation.jsx's identical fromProfile handling for why. Without this,
-  // Continue always pushed into OnboardingVehicleDetails, dragging a documents-only change request
-  // into a vehicle-details edit it never asked for.
+  // Also the re-upload screen from Profile > Documents ("Request changes"). From there, Done
+  // returns to Profile instead of pushing on into the vehicle step.
   const fromProfile = params?.fromProfile === true;
   const {
     documents,
     uploadedCount,
     totalDocuments,
-    nextDocType,
+    verificationStatus,
     onboardingStatusError,
     refreshOnboardingStatus,
   } = useOnboarding();
 
   const allUploaded = uploadedCount === totalDocuments;
+  const left = totalDocuments - uploadedCount;
 
   function statusFor(type) {
-    if (documents[type] === "uploaded") return "uploaded";
-    if (type === nextDocType) return "next";
-    return "pending";
+    if (documents[type] !== "uploaded") return "pending";
+    // The backend verifies the application as a whole; once approved, every document is.
+    return verificationStatus === "approved" ? "verified" : "uploaded";
   }
 
+  // Explicit destination, not goBack(): this screen can carry leftover history from an earlier
+  // onboarding pass in the same session, and goBack() would follow that instead of Profile.
+  const toProfile = () => navigation.navigate("ProfileDocuments");
+
   return (
-    <Screen>
-      <AppBar
-        title="Upload documents"
-        onBack={fromProfile ? () => navigation.navigate("ProfileDocuments") : true}
+    <OnboardingLayout
+      onBack={fromProfile ? toProfile : true}
+      contentClassName="gap-4"
+      footer={
+        <Button disabled={!fromProfile && !allUploaded} onPress={fromProfile ? toProfile : () => navigation.navigate("OnboardingVehicleDetails")}>
+          {fromProfile ? "Done" : "Continue"}
+        </Button>
+      }
+    >
+      {!fromProfile && <StepHeader step={2} total={4} label="Documents" />}
+      <PageTitle
+        title={fromProfile ? "Documents" : "Upload documents"}
+        subtitle="Clear photos get approved faster. Verification takes up to 24 hours."
       />
 
-      <ScrollView className="w-full px-6 pt-2" contentContainerClassName="gap-3 pb-6">
-        <Text className="text-sm text-muted-foreground">Verification takes up to 24 hours</Text>
+      {onboardingStatusError && (
+        <FormMessage onPress={() => refreshOnboardingStatus()}>
+          Couldn&rsquo;t refresh document status. Tap to retry.
+        </FormMessage>
+      )}
 
-        {onboardingStatusError && (
-          <Text
-            className="text-center text-sm text-destructive"
-            onPress={() => refreshOnboardingStatus()}
-          >
-            Couldn&rsquo;t refresh document status — tap to retry
+      <Card className="gap-[10px]">
+        <View className="flex-row items-center justify-between">
+          <Text className="font-jakarta-semibold text-label text-foreground">
+            {allUploaded ? `All ${totalDocuments} documents added` : `${uploadedCount} of ${totalDocuments} added`}
           </Text>
-        )}
-
-        <View className="gap-2">
-          <ProgressBar value={(uploadedCount / totalDocuments) * 100} />
-          <Text className="font-jakarta-medium text-xs text-muted-foreground">
-            {uploadedCount} of {totalDocuments} documents uploaded
-          </Text>
+          <Badge
+            className="self-center"
+            variant={allUploaded ? "success" : "warning"}
+            icon={allUploaded ? <Check size={14} color={palette.greenStrong} strokeWidth={2.4} /> : null}
+          >{allUploaded ? "Ready" : `${left} left`}</Badge>
         </View>
+        <ProgressBar
+          tone="success"
+          value={(uploadedCount / totalDocuments) * 100}
+          accessibilityLabel="Documents added"
+        />
+      </Card>
 
-        <View className="gap-4 pt-1">
-          {DOCUMENT_TYPES.map(({ type, label }) => (
-            <DocumentRow
-              key={type}
-              label={label}
-              status={statusFor(type)}
-              onPress={() =>
-                navigation.navigate(
-                  type === "profile_photo" ? "SelfieCapture" : "OnboardingDocumentCapture",
-                  { docType: type },
-                )
-              }
-            />
-          ))}
-        </View>
-
-        <View className="w-full pt-5">
-          <Button
-            variant={allUploaded ? "default" : "disabled"}
-            disabled={!allUploaded}
+      <Card className="overflow-hidden p-0">
+        {DOCUMENT_TYPES.map(({ type, label }, i) => (
+          <DocumentRow
+            key={type}
+            label={label}
+            hint={DOC_LOOK[type]?.hint}
+            icon={DOC_LOOK[type]?.icon ?? FileText}
+            selfie={type === "profile_photo"}
+            status={statusFor(type)}
+            last={i === DOCUMENT_TYPES.length - 1}
             onPress={() =>
-              // Explicit destination, not goBack() — this screen can be reached with leftover
-              // nested-stack history from an earlier full onboarding pass in the same session, and
-              // goBack() would follow that stale history instead of returning to Profile.
-              fromProfile ? navigation.navigate("ProfileDocuments") : navigation.navigate("OnboardingVehicleDetails")
+              navigation.navigate(type === "profile_photo" ? "SelfieCapture" : "OnboardingDocumentCapture", {
+                docType: type,
+              })
             }
-          >
-            {fromProfile ? "Done" : "Continue"}
-          </Button>
-        </View>
-      </ScrollView>
-    </Screen>
+          />
+        ))}
+      </Card>
+    </OnboardingLayout>
   );
 }

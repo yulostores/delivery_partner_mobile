@@ -1,62 +1,161 @@
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useNavigation, useIsFocused } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
-import { Hourglass, CheckCircle2, XCircle } from "lucide-react-native";
+import { Check, Clock, FileText, Landmark, Leaf, Package, Play, XCircle } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import { FormMessage } from "@/components/ui/Field";
+import IconTile from "@/components/ui/IconTile";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
-import Stepper from "@/components/partner/Stepper";
+import Timeline from "@/components/partner/Timeline";
 import client from "@/api/client";
 import { ONBOARDING_STATUS_KEY } from "@/context/OnboardingContext";
+import { Confetti, enter, useSpin } from "@/motion";
 import { goToTab } from "@/navigation/tabs";
+import useNoBack from "@/navigation/useNoBack";
+import { palette } from "@/theme/tokens";
 
-const STATUS_COPY = {
+// Prototype "review" and "approved", driven by the real verification status (polled every 20 s
+// while open). Under review: spinning clock + timeline. Approved: green badge pops in, confetti,
+// then what's set up for the rider and the way on to training.
+
+const COPY = {
   pending_documents: {
-    title: "Documents pending",
-    body: "Finish uploading all required documents to submit your application for review.",
-    step: 0,
-    icon: Hourglass,
-    iconClass: "bg-warning-tint",
-    iconColor: "#f59e0b",
+    title: "Finish your documents",
+    body: "Upload every required document to send your application for review.",
   },
   under_review: {
-    title: "Documents under review",
-    body: "We’ll notify you within 24 hours once your documents are verified.",
-    step: 1,
-    icon: Hourglass,
-    iconClass: "bg-warning-tint",
-    iconColor: "#f59e0b",
-  },
-  approved: {
-    title: "You’re verified!",
-    body: "Your application has been approved. Continue to complete your training.",
-    step: 2,
-    icon: CheckCircle2,
-    iconClass: "bg-success-tint",
-    iconColor: "#22c55e",
+    title: "We’re reviewing your\ndocuments",
+    body: "This usually takes under 24 hours. We’ll let you know the moment you’re approved.",
   },
   rejected: {
-    title: "Application rejected",
+    title: "Application not approved",
     body: "Your application was rejected. Contact support for more details.",
-    step: 1,
-    icon: XCircle,
-    iconClass: "bg-destructive/10",
-    iconColor: "#ef4444",
   },
   resubmission_required: {
-    title: "Resubmission required",
-    body: "Some of your documents need fixes. Please review the notes below and re-upload.",
-    step: 1,
-    icon: XCircle,
-    iconClass: "bg-destructive/10",
-    iconColor: "#ef4444",
+    title: "Some documents need fixing",
+    body: "Check the notes below, then upload the documents again.",
   },
 };
 
+function timelineFor(status) {
+  const submitted = status !== "pending_documents";
+  const blocked = status === "rejected" || status === "resubmission_required";
+  return [
+    {
+      title: "Application submitted",
+      state: submitted ? "done" : "now",
+      detail: submitted ? "Done" : "Waiting for your documents",
+    },
+    {
+      title: "Document review",
+      state: status === "under_review" || blocked ? "now" : "todo",
+      detail:
+        status === "under_review" ? "In progress · usually under 24 hours" : blocked ? "Needs your attention" : "Up next",
+    },
+    { title: "Account approved", state: "todo", detail: "Then a short training, and you can start" },
+  ];
+}
+
+// Ring + white disc + icon (prototype review header).
+function StatusMark({ status }) {
+  const spin = useSpin({ active: status === "under_review" });
+  const bad = status === "rejected" || status === "resubmission_required";
+  const Icon = bad ? XCircle : status === "pending_documents" ? FileText : Clock;
+  return (
+    <View
+      className={bad ? "size-[120px] items-center justify-center rounded-full bg-destructive-tint" : "size-[120px] items-center justify-center rounded-full bg-warning-tint"}
+    >
+      <View className="size-20 items-center justify-center rounded-full bg-card">
+        <Animated.View style={status === "under_review" ? spin : null}>
+          <Icon size={40} color={bad ? palette.red : palette.amber} strokeWidth={1.8} />
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+function Approved({ onContinue }) {
+  // Same query key as the onboarding forms, so this is usually already cached.
+  const { data: profile } = useQuery({
+    queryKey: ["partner", "profile"],
+    queryFn: () => client.get("/partner/profile"),
+  });
+  const partner = profile?.partner;
+  const first = partner?.fullName?.trim().split(/\s+/)[0];
+  const bank = partner?.bankDetails;
+  const last4 = bank?.accountNumber ? String(bank.accountNumber).slice(-4) : null;
+  const veg = partner?.fleetType === "veg";
+
+  const rows = [
+    partner?.fleetType && {
+      icon: veg ? Leaf : Package,
+      tone: veg ? "success" : "muted",
+      title: veg ? "Veg-only fleet" : "All orders",
+      detail: veg ? "Veg orders, in your veg bag" : "Veg and non-veg deliveries",
+    },
+    last4 && {
+      icon: Landmark,
+      tone: "primary",
+      title: "Payouts set up",
+      detail: `To ${bank.bankName ? `${bank.bankName} ` : "account "}••${last4}`,
+    },
+    { icon: Play, tone: "info", title: "Short training next", detail: "A few quick videos before your first order" },
+  ].filter(Boolean);
+
+  return (
+    <>
+      <View className="flex-1">
+        {/* Figma A8: no header; badge 86 below the status bar, 32 to the title, 36 to the card. */}
+        <ScrollView contentContainerClassName="items-center gap-8 px-6 pb-6 pt-[86px]" showsVerticalScrollIndicator={false}>
+          <Animated.View
+            entering={enter.pop({ strong: true })}
+            className="size-32 items-center justify-center rounded-full bg-success-tint"
+            accessibilityLabel="Approved"
+          >
+            <View className="size-[88px] items-center justify-center rounded-full bg-success">
+              <Check size={44} color={palette.white} strokeWidth={2.4} />
+            </View>
+          </Animated.View>
+
+          <Animated.View entering={enter.rise({ delay: 250 })} className="mb-1 items-center gap-2.5">
+            <Text accessibilityRole="header" className="text-center font-jakarta-extrabold text-display text-foreground">
+              {first ? `You’re all set, ${first}!` : "You’re all set!"}
+            </Text>
+            <Text className="px-4 text-center text-label text-ink-2">
+              Your account is approved. Finish a short training to start delivering.
+            </Text>
+          </Animated.View>
+
+          <Animated.View entering={enter.rise({ delay: 400 })} className="w-full">
+            <Card className="p-0">
+              {rows.map((row) => (
+                <View key={row.title} className="flex-row items-center gap-3 px-4 py-[14px]">
+                  <IconTile icon={row.icon} tone={row.tone} />
+                  <View className="flex-1 gap-0.5">
+                    <Text className="font-jakarta-semibold text-label text-foreground">{row.title}</Text>
+                    <Text className="font-jakarta-medium text-caption text-ink-2">{row.detail}</Text>
+                  </View>
+                </View>
+              ))}
+            </Card>
+          </Animated.View>
+        </ScrollView>
+      </View>
+      <Animated.View entering={enter.rise({ delay: 550 })} className="px-6 pb-4 pt-3">
+        <Button onPress={onContinue}>Continue to training</Button>
+      </Animated.View>
+      <Confetti />
+    </>
+  );
+}
+
 export default function VerificationStatus() {
   const navigation = useNavigation();
+  useNoBack(); // no stepping back out of this screen (rules §4.1)
   const isFocused = useIsFocused();
 
   const { data, isError, refetch } = useQuery({
@@ -65,77 +164,95 @@ export default function VerificationStatus() {
     refetchInterval: isFocused ? 20000 : false,
   });
 
-  // Without this, a failed fetch silently falls back to "pending_documents" — misleading for a
-  // partner who's actually already approved and just hit a transient network error.
+  const header = (
+    <View className="h-14 items-center justify-center">
+      <Text accessibilityRole="header" className="font-jakarta-semibold text-heading text-foreground">
+        Application status
+      </Text>
+    </View>
+  );
+
+  // A failed fetch must not fall back to "pending documents": the rider may already be approved.
   if (isError && !data) {
     return (
-      <Screen>
-        <AppBar title="Application status" />
-        <View className="w-full flex-1 items-center justify-center px-6">
-          <Text className="text-center text-sm text-destructive" onPress={() => refetch()}>
-            Couldn&rsquo;t load your verification status — tap to retry
-          </Text>
+      <Screen edges={["top", "bottom"]}>
+        {header}
+        <View className="flex-1 items-center justify-center px-6">
+          <FormMessage onPress={() => refetch()}>Couldn&rsquo;t load your status. Tap to retry.</FormMessage>
         </View>
       </Screen>
     );
   }
 
-  const verificationStatus = data?.verificationStatus ?? "pending_documents";
-  const verificationNotes = data?.verificationNotes ?? null;
-  const copy = STATUS_COPY[verificationStatus] ?? STATUS_COPY.pending_documents;
-  const Icon = copy.icon;
-  const showNotes =
-    (verificationStatus === "rejected" || verificationStatus === "resubmission_required") &&
-    verificationNotes;
+  const status = data?.verificationStatus ?? "pending_documents";
 
-  function handleContinueToTraining() {
-    // No moduleId param — TrainingModule.jsx now derives its current module entirely from
-    // GET /partner/training/status (server-tracked), which is the unambiguous source of truth
-    // for "which module is current" now that training isn't local state.
-    navigation.navigate("OnboardingTraining");
+  // TrainingModule works out the current module from GET /partner/training/status itself.
+  const toTraining = () => navigation.navigate("OnboardingTraining");
+
+  if (status === "approved") {
+    return (
+      <Screen edges={["top", "bottom"]}>
+        <Approved onContinue={toTraining} />
+      </Screen>
+    );
+  }
+
+  const copy = COPY[status] ?? COPY.pending_documents;
+  const notes = (status === "rejected" || status === "resubmission_required") && data?.verificationNotes;
+  const toDocuments = () => navigation.navigate("OnboardingDocuments");
+  const toSupport = () => navigation.navigate("ProfileHelpSupport");
+
+  let actions;
+  if (status === "pending_documents") {
+    actions = <Button onPress={toDocuments}>Upload documents</Button>;
+  } else if (status === "resubmission_required") {
+    actions = (
+      <>
+        <Button onPress={toDocuments}>Fix documents</Button>
+        <Button variant="secondary" onPress={toSupport}>Contact support</Button>
+      </>
+    );
+  } else if (status === "rejected") {
+    actions = <Button onPress={toSupport}>Contact support</Button>;
+  } else {
+    actions = (
+      <>
+        <Button variant="secondary" onPress={toSupport}>Contact support</Button>
+        <Button variant="ghost" size="sm" onPress={toDocuments}>View uploaded documents</Button>
+      </>
+    );
   }
 
   return (
-    <Screen>
-      <AppBar title="Application status" />
+    <Screen edges={["top", "bottom"]}>
+      {header}
+      <ScrollView className="flex-1" contentContainerClassName="items-center gap-6 px-6 pb-6 pt-[18px]" showsVerticalScrollIndicator={false}>
+        <StatusMark status={status} />
 
-      <View className="w-full items-center gap-8 px-6 pt-12">
-        <View className={`size-20 items-center justify-center rounded-2xl ${copy.iconClass}`}>
-          <Icon size={36} color={copy.iconColor} strokeWidth={1.5} />
+        {/* Figma A7: 6 px title → body, 30 px body → timeline. */}
+        <View className="mb-1.5 items-center gap-1.5">
+          <Text className="text-center font-jakarta-bold text-[24px] leading-[31px] tracking-[-0.24px] text-foreground">{copy.title}</Text>
+          <Text className="px-4 text-center text-label text-ink-2">{copy.body}</Text>
         </View>
 
-        <View className="items-center gap-1.5">
-          <Text className="text-center font-jakarta-bold text-xl text-foreground">{copy.title}</Text>
-          <Text className="text-center text-base text-muted-foreground">{copy.body}</Text>
-        </View>
-
-        {showNotes && (
-          <View className="w-full gap-1.5 rounded-2xl bg-destructive/10 p-4">
-            <Text className="font-jakarta-semibold text-sm text-destructive">Notes from review</Text>
-            <Text className="text-sm text-destructive">{verificationNotes}</Text>
+        {notes ? (
+          <View className="w-full gap-1.5 rounded-card bg-destructive-tint p-4">
+            <Text className="font-jakarta-bold text-label text-destructive-strong">Notes from the review</Text>
+            <Text className="text-label text-destructive-strong">{notes}</Text>
           </View>
-        )}
+        ) : null}
 
-        <View className="w-full pt-3">
-          <Stepper steps={["Submitted", "Under review", "Approved"]} step={copy.step} />
-        </View>
+        <Card className="w-full p-5">
+          <Timeline steps={timelineFor(status)} />
+        </Card>
+      </ScrollView>
 
-        <View className="w-full gap-3.5 pt-11">
-          {verificationStatus === "approved" ? (
-            <Button onPress={handleContinueToTraining}>Continue to training</Button>
-          ) : (
-            <Button onPress={() => navigation.navigate("ProfileHelpSupport")}>Contact support</Button>
-          )}
-          <Button variant="secondary" size="sm" onPress={() => navigation.navigate("OnboardingDocuments")}>
-            View uploaded documents
-          </Button>
-          {/* Lets a partner mid-review leave this screen instead of being stuck between
-              "Contact support" and "View uploaded documents" — Home renders fine pre-approval,
-              it just won't have orders/earnings yet. */}
-          <Button variant="ghost" size="sm" onPress={() => goToTab("HomeOffline")}>
-            Go to home
-          </Button>
-        </View>
+      <View className="gap-2 px-6 pb-4 pt-3">
+        {actions}
+        {/* Home works before approval too (no orders yet), so a rider waiting on review isn't stuck here. */}
+        <Button variant="ghost" size="sm" onPress={() => goToTab("HomeOffline")}>
+          Go to home
+        </Button>
       </View>
     </Screen>
   );

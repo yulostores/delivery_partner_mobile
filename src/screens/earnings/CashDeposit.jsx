@@ -1,77 +1,140 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Store } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import IconTile from "@/components/ui/IconTile";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
+import { FormMessage } from "@/components/ui/Field";
+import BackButton from "@/components/partner/BackButton";
+import CheckRow from "@/components/partner/CheckRow";
 import { formatCurrency } from "@/lib/format";
 import client from "@/api/client";
+import { CountUp } from "@/motion";
 
+// "Deposit cash" (prototype `#s-deposit`; spec Flow 4). The dark card shows cash in hand (the
+// same cached query Home, Delivered and Earnings read), then how to deposit, then the CTA.
+//
+// The prototype offers "Pay via UPI" with a sheet that confirms itself after 2.6 s, and a hub
+// with directions. Neither exists on the server: POST /partner/deposits only records a deposit,
+// and records it as confirmed at once (no UPI collection, no hub list, no deadline or limit).
+// Faking a UPI approval is a prototype shortcut the rules forbid, so the one real method is
+// shown: hand the cash to Yulo store staff, tick that it's done, and record it. That always
+// deposits the full current balance, as before.
 export default function CashDeposit() {
   const navigation = useNavigation();
   const queryClient = useQueryClient();
+  const [handedOver, setHandedOver] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  // Same query (and cache entry) Earnings.jsx reads — single source of truth, resolving the
-  // exact inconsistency this screen's own AMOUNT_TO_DEPOSIT comment used to flag.
-  const { data: cashInHandData } = useQuery({
+  const { data: cashInHandData, isError: cashError, refetch } = useQuery({
     queryKey: ["partner", "earnings", "cash-in-hand"],
     queryFn: () => client.get("/partner/earnings/cash-in-hand"),
   });
   const cashInHand = cashInHandData?.cashInHand;
+  const amountText = cashInHand != null ? formatCurrency(cashInHand) : "…";
+  const nothingDue = cashInHand != null && cashInHand <= 0;
 
-  // Both "Deposit cash" (primary) and "I've deposited at store" (secondary) are real completion
-  // paths in the updated design — no QR/maps affordance exists here anymore — so both submit the
-  // same deposit. No partial-deposit UI exists here, so this always deposits the full current
-  // balance (the backend's own API supports a partial amount, this screen just never exposes it).
-  async function handleDeposited() {
-    if (!cashInHand || submitting) return;
+  async function handleDeposit() {
+    if (!cashInHand || !handedOver || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const { deposit, cashInHand: cashInHandAfter } = await client.post("/partner/deposits", {
-        amount: cashInHand,
-      });
-      queryClient.invalidateQueries({ queryKey: ["partner", "earnings", "cash-in-hand"] });
+      const { deposit, cashInHand: cashInHandAfter } = await client.post("/partner/deposits", { amount: cashInHand });
+      // Cash in hand drops everywhere at once (spec): every screen reads this one query.
+      queryClient.invalidateQueries({ queryKey: ["partner", "earnings"] });
       navigation.navigate("EarningsDepositConfirmed", { deposit, cashInHandAfter });
     } catch (err) {
-      setError(err.message);
+      if (err.code === "AMOUNT_EXCEEDS_CASH_IN_HAND") {
+        // The balance changed under us (another device, support): show the real one and re-ask.
+        setHandedOver(false);
+        refetch();
+      }
+      setError(err.message || "Couldn't record the deposit. Try again.");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <Screen>
-      <AppBar title="Deposit cash" onBack />
-
-      <View className="w-full gap-4 px-6 pt-5">
-        <View className="w-full gap-2 rounded-[20px] bg-card px-4 py-3.5 shadow-md shadow-black/10">
-          <Text className="font-jakarta-medium text-xs text-muted-foreground">
-            Cash in hand to deposit
+    <Screen edges={["top", "bottom"]}>
+      <View className="h-14 flex-row items-center px-6">
+        <BackButton />
+      </View>
+      <ScrollView className="flex-1" contentContainerClassName="gap-[14px] px-6 pb-6 pt-1" showsVerticalScrollIndicator={false}>
+        <View className="mb-1.5 gap-1">
+          <Text accessibilityRole="header" className="font-jakarta-extrabold text-display text-foreground">
+            Deposit cash
           </Text>
-          <Text className="font-jakarta-bold text-[36px] leading-[45px] text-foreground">
-            {cashInHand != null ? formatCurrency(cashInHand) : "…"}
-          </Text>
+          <Text className="text-label text-ink-2">Hand over the cash you collected on cash-on-delivery orders.</Text>
         </View>
 
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+        <View className="gap-2 rounded-hero bg-foreground p-5">
+          <Text className="font-jakarta-bold text-caption uppercase tracking-[0.72px] text-white">Cash in hand</Text>
+          {cashInHand != null ? (
+            <CountUp
+              value={cashInHand}
+              format={formatCurrency}
+              memoryKey="cash-in-hand"
+              className="font-jakarta-extrabold text-money leading-[48px] tracking-[-0.8px] text-white"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            />
+          ) : (
+            <Text className="font-jakarta-extrabold text-money leading-[48px] tracking-[-0.8px] text-white/60">{cashError ? "—" : "…"}</Text>
+          )}
+          {nothingDue ? <Text className="font-jakarta-semibold text-label text-primary-light">No cash due · all settled</Text> : null}
+        </View>
 
-        <Button disabled={!cashInHand || submitting} onPress={handleDeposited}>
-          {submitting ? "Depositing…" : "Deposit cash"}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!cashInHand || submitting}
-          onPress={handleDeposited}
-        >
-          I&rsquo;ve deposited at store
-        </Button>
+        {cashError ? <FormMessage onPress={() => refetch()}>Couldn't load your cash in hand — tap to retry</FormMessage> : null}
+
+        {!nothingDue && (
+          <>
+            <Text className="font-jakarta-semibold text-label text-ink-2">How to deposit</Text>
+            <Card className="gap-3">
+              <View className="flex-row items-center gap-3">
+                <IconTile icon={Store} tone="primary" />
+                <View className="flex-1 gap-0.5">
+                  <Text className="font-jakarta-bold text-label text-foreground">At a Yulo store</Text>
+                  <Text className="font-jakarta-medium text-caption text-ink-2">
+                    Hand the full amount to the store staff, then record it here.
+                  </Text>
+                </View>
+              </View>
+              <View className="h-px bg-border" />
+              <CheckRow
+                checked={handedOver}
+                onPress={() => setHandedOver((v) => !v)}
+                disabled={cashInHand == null}
+                label={`I've handed ${amountText} to the store`}
+              />
+            </Card>
+          </>
+        )}
+
+        {error && <FormMessage>{error}</FormMessage>}
+      </ScrollView>
+
+      <View className="gap-2 px-6 pb-4 pt-2">
+        {nothingDue ? (
+          <Button variant="neutral" onPress={() => navigation.goBack()}>
+            Back
+          </Button>
+        ) : (
+          <>
+            {!handedOver && cashInHand != null ? (
+              <Text className="text-center font-jakarta-medium text-caption text-ink-2">Tick the box once the cash is handed over</Text>
+            ) : null}
+            <Button disabled={!cashInHand || !handedOver} loading={submitting} onPress={handleDeposit}>
+              {`Record ${amountText} deposit`}
+            </Button>
+          </>
+        )}
       </View>
     </Screen>
   );

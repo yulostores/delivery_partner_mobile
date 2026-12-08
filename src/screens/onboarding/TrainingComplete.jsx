@@ -1,20 +1,27 @@
 import { useEffect } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { Check } from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
 import BottomNav from "@/components/partner/BottomNav";
+import { Confetti, enter } from "@/motion";
+import { palette } from "@/theme/tokens";
 import { formatDuration } from "@/lib/format";
 import { goToTab } from "@/navigation/tabs";
+import useNoBack from "@/navigation/useNoBack";
 
 // Matches server/services/training.service.js's MAX_QUIZ_SCORE.
 const MAX_QUIZ_SCORE = 10;
 
 export default function TrainingComplete() {
   const navigation = useNavigation();
+  useNoBack(); // no stepping back out of this screen (rules §4.1)
   const { params } = useRoute();
 
   useEffect(() => {
@@ -45,66 +52,68 @@ export default function TrainingComplete() {
     }
   }
 
+  const certificateIssued = certificateStatus === "issued";
   const rows = [
     { label: "Quiz score", value: `${lastQuizScore} / ${MAX_QUIZ_SCORE}` },
     { label: "Watch time", value: formatDuration(watchedSeconds) },
-    { label: "Result", value: "Passed" },
-    {
-      label: "Certificate",
-      value: certificateStatus === "issued" ? "Issued" : "Pending",
-      accent: true,
-    },
-    { label: "Next up", value: hasNextModule ? `Module ${completedModuleIndex + 1}` : "—" },
+    { label: "Next up", value: hasNextModule ? `Module ${completedModuleIndex + 1}` : "You\u2019re done" },
   ];
 
   return (
     <Screen edges={["top", "bottom"]}>
-      <View className="h-[200px] w-full items-center gap-5 bg-success px-6 pb-6 pt-[26px]">
-        <View className="size-16 items-center justify-center rounded-full bg-white">
-          <Check size={28} color="#22a853" strokeWidth={3} />
-        </View>
-        <View className="items-center gap-0.5">
-          <Text className="font-jakarta-bold text-2xl text-white">Module complete!</Text>
-          <Text className="text-sm text-white">
+      <ScrollView className="flex-1" contentContainerClassName="items-center gap-6 px-6 pb-6 pt-10" showsVerticalScrollIndicator={false}>
+        <Animated.View entering={enter.pop({ strong: true })} className="size-32 items-center justify-center rounded-full bg-success-tint">
+          <View className="size-[88px] items-center justify-center rounded-full bg-success">
+            <Check size={44} color={palette.white} strokeWidth={2.4} />
+          </View>
+        </Animated.View>
+
+        <Animated.View entering={enter.rise({ delay: 250 })} className="items-center gap-2">
+          <Text accessibilityRole="header" className="text-center font-jakarta-extrabold text-display text-foreground">
+            {hasNextModule ? "Module complete!" : "Training complete!"}
+          </Text>
+          <Text className="text-center text-label text-ink-2">
             {completedModuleLabel} · Module {completedModuleIndex} of {totalModules}
           </Text>
-        </View>
-      </View>
+        </Animated.View>
 
-      <View className="w-full flex-1 gap-4 px-6 pt-5">
-        <View className="w-full gap-3.5 rounded-[20px] bg-card p-4 shadow-md shadow-black/10">
-          <Text className="font-jakarta-semibold text-base text-foreground">Your progress</Text>
-          <View className="gap-3.5">
+        <Animated.View entering={enter.rise({ delay: 400 })} className="w-full">
+          <Card className="gap-[14px]">
+            <View className="flex-row items-center justify-between">
+              <Text className="font-jakarta-bold text-label text-foreground">Your progress</Text>
+              <Badge className="self-center" variant="success" icon={<Check size={14} color={palette.greenStrong} strokeWidth={2.4} />}>
+                Passed
+              </Badge>
+            </View>
             {rows.map((row) => (
               <View key={row.label} className="flex-row items-center justify-between">
-                <Text className="text-sm text-muted-foreground">{row.label}</Text>
-                <Text
-                  className={
-                    row.accent
-                      ? "font-jakarta-semibold text-sm text-success"
-                      : "text-sm text-foreground"
-                  }
-                >
-                  {row.value}
-                </Text>
+                <Text className="text-label text-ink-2">{row.label}</Text>
+                <Text className="font-jakarta-semibold text-label text-foreground">{row.value}</Text>
               </View>
             ))}
-          </View>
-          <View className="h-px w-full bg-border" />
-          <View className="flex-row items-center justify-between">
-            <Text className="font-jakarta-bold text-base text-foreground">Overall</Text>
-            <Text className="font-jakarta-bold text-xl text-primary">
-              {completedModuleIndex} / {totalModules}
-            </Text>
-          </View>
-        </View>
+            <View className="flex-row items-center justify-between">
+              <Text className="text-label text-ink-2">Certificate</Text>
+              <Badge className="self-center" variant={certificateIssued ? "success" : "muted"}>{certificateIssued ? "Issued" : "Pending"}</Badge>
+            </View>
+            <View className="h-px w-full bg-border" />
+            <View className="flex-row items-center justify-between">
+              <Text className="font-jakarta-bold text-body text-foreground">Overall</Text>
+              <Text className="font-jakarta-extrabold text-title text-primary-pressed">
+                {completedModuleIndex} / {totalModules}
+              </Text>
+            </View>
+          </Card>
+        </Animated.View>
+      </ScrollView>
 
+      <Animated.View entering={enter.rise({ delay: 550 })} className="px-6 pb-4 pt-3">
         <Button onPress={handleContinue}>
-          {hasNextModule ? `Continue to Module ${completedModuleIndex + 1}` : "Done"}
+          {hasNextModule ? `Continue to module ${completedModuleIndex + 1}` : "Start delivering"}
         </Button>
-      </View>
+      </Animated.View>
 
       <BottomNav />
+      {!hasNextModule && <Confetti />}
     </Screen>
   );
 }

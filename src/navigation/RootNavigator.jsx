@@ -6,6 +6,7 @@ import { OnboardingProvider } from "@/context/OnboardingContext";
 import PlaceholderScreen from "@/components/partner/PlaceholderScreen";
 import BottomNav from "@/components/partner/BottomNav";
 import { MAIN } from "@/navigation/tabs";
+import { fadeTransition, stackTransition, tabTransition, useReducedMotion } from "@/motion";
 
 import PhoneEntry from "@/screens/onboarding/PhoneEntry";
 import OtpVerification from "@/screens/onboarding/OtpVerification";
@@ -21,8 +22,6 @@ import Home from "@/screens/home/Home";
 import FleetBadgeInfo from "@/screens/home/FleetBadgeInfo";
 import OrdersTab from "@/screens/orders/OrdersTab";
 import IncomingOrder from "@/screens/orders/IncomingOrder";
-import RejectReasonSheet from "@/screens/orders/RejectReasonSheet";
-import SkipConfirmed from "@/screens/orders/SkipConfirmed";
 import GoToPickup from "@/screens/delivery/GoToPickup";
 import VegCheckpoint from "@/screens/delivery/VegCheckpoint";
 import NavigateToCustomer from "@/screens/delivery/NavigateToCustomer";
@@ -40,9 +39,11 @@ import VehicleDetails from "@/screens/profile/VehicleDetails";
 import DocumentsUploaded from "@/screens/profile/DocumentsUploaded";
 import SupportHelp from "@/screens/profile/SupportHelp";
 import Notifications from "@/screens/profile/Notifications";
+import Inbox from "@/screens/notifications/Inbox";
 import FleetChangeRequest from "@/screens/profile/FleetChangeRequest";
 import RequestSubmitted from "@/screens/profile/RequestSubmitted";
 import ReportIssue from "@/screens/profile/ReportIssue";
+import Crew from "@/screens/crew/Crew";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -58,9 +59,10 @@ const STUBS = [
 ];
 
 function OnboardingStack() {
+  const reduced = useReducedMotion();
   return (
     <OnboardingProvider>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Navigator screenOptions={{ headerShown: false, ...stackTransition(reduced) }}>
         <Stack.Screen name="OnboardingPhoneEntry" component={PhoneEntry} />
         <Stack.Screen name="OnboardingOtp" component={OtpVerification} />
         <Stack.Screen name="OnboardingPersonalInfo" component={PersonalInformation} />
@@ -83,11 +85,12 @@ function OnboardingStack() {
 // mid-transition with every touch blocked until the app was restarted (see BottomNav.jsx).
 // Hardware Back from another tab returns to Home, then leaves the app.
 function MainTabs() {
+  const reduced = useReducedMotion();
   return (
     <Tab.Navigator
       initialRouteName="HomeOffline"
       backBehavior="firstRoute"
-      screenOptions={{ headerShown: false }}
+      screenOptions={{ headerShown: false, ...tabTransition(reduced) }}
       tabBar={(props) => <BottomNav state={props.state} navigation={props.navigation} />}
     >
       <Tab.Screen name="HomeOffline" component={Home} />
@@ -108,12 +111,13 @@ export default function RootNavigator() {
   // awaiting verification) needs the onboarding-status data that only gets wired in once the
   // onboarding screens themselves are (a later step), not something to build here.
   const { hydrated, isAuthenticated } = usePartnerAuth();
+  const reduced = useReducedMotion();
 
   if (!hydrated) return null;
 
   return (
     <Stack.Navigator
-      screenOptions={{ headerShown: false }}
+      screenOptions={{ headerShown: false, ...stackTransition(reduced) }}
       initialRouteName={isAuthenticated ? MAIN : "Onboarding"}
     >
       <Stack.Screen name="Onboarding" component={OnboardingStack} />
@@ -132,26 +136,24 @@ export default function RootNavigator() {
           of reviving an earlier screen whose countdown already ran out and which no longer
           accepts taps. The same offer opened again (resume, notification tap) returns to its
           existing screen. */}
+      {/* Transparent: the offer is a locked sheet over its own trip map, fading in over
+          whatever the rider was on; the skip-reason sheet is part of the same screen. */}
       <Stack.Screen
         name="OrdersIncoming"
         component={IncomingOrder}
+        options={{ presentation: "transparentModal", animation: "fade" }}
         getId={({ params }) =>
           params?.orderId ? `${params.orderId}:${params.offerExpiresAt ?? ""}` : undefined
         }
       />
-      <Stack.Screen
-        name="OrdersReject"
-        component={RejectReasonSheet}
-        options={{ presentation: "transparentModal", animation: "fade" }}
-      />
-      <Stack.Screen name="OrdersSkipConfirmed" component={SkipConfirmed} />
       <Stack.Screen name="DeliveryPickup" component={GoToPickup} />
       <Stack.Screen name="DeliveryVegCheckpoint" component={VegCheckpoint} />
       <Stack.Screen name="DeliveryNavigate" component={NavigateToCustomer} />
       <Stack.Screen name="DeliveryHandover" component={DeliveryHandover} />
       <Stack.Screen name="DeliveryCodCollection" component={CodCollection} />
-      <Stack.Screen name="DeliveryPaymentReceived" component={PaymentReceived} />
-      <Stack.Screen name="DeliverySummary" component={DeliverySummary} />
+      {/* Spec: the trip fades into "Delivered" rather than pushing. */}
+      <Stack.Screen name="DeliveryPaymentReceived" component={PaymentReceived} options={fadeTransition(reduced)} />
+      <Stack.Screen name="DeliverySummary" component={DeliverySummary} options={fadeTransition(reduced)} />
       <Stack.Screen name="EarningsCashDeposit" component={CashDeposit} />
       {/* Was imported but never registered — CashDeposit.jsx's navigate("EarningsDepositConfirmed")
           targeted a route that didn't exist at all. */}
@@ -164,6 +166,8 @@ export default function RootNavigator() {
       <Stack.Screen name="ProfileFleetChange" component={FleetChangeRequest} />
       <Stack.Screen name="ProfileFleetChangeSubmitted" component={RequestSubmitted} />
       <Stack.Screen name="ProfileReportIssue" component={ReportIssue} />
+      <Stack.Screen name="Crew" component={Crew} />
+      <Stack.Screen name="Inbox" component={Inbox} />
       {STUBS.map(({ name, title, flow, showNav }) => (
         <Stack.Screen key={name} name={name}>
           {() => <PlaceholderScreen title={title} flow={flow} showNav={showNav ?? true} />}

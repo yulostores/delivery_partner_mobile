@@ -1,8 +1,8 @@
 import { View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 
-import Screen from "@/components/ui/Screen";
-import AppBar from "@/components/partner/AppBar";
+import { toast } from "@/components/ui/Toast";
+import CaptureScreen from "@/components/partner/CaptureScreen";
 import PhotoCapture from "@/components/partner/PhotoCapture";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { PHOTO_QUALITY, uploadDocumentAsset } from "@/screens/onboarding/DocumentCapture";
@@ -18,21 +18,21 @@ export default function SelfieCapture() {
   async function upload(asset) {
     await uploadDocumentAsset("profile_photo", asset);
     refreshOnboardingStatus();
+    toast("Selfie uploaded");
     navigation.goBack();
   }
 
   return (
-    <Screen>
-      <AppBar title="Upload · Your selfie" onBack />
+    <CaptureScreen title="Your selfie">
       <PhotoCapture
         facing="front"
-        frame={<View className="size-[220px] rounded-full border-2 border-dashed border-primary" />}
+        frame={<View className="size-[220px] rounded-full border-2 border-dashed border-primary-border" />}
         hint="Align your face within the frame"
         guidelines={GUIDELINES}
         quality={PHOTO_QUALITY}
         subject="selfie"
         onUpload={upload}
       />
-    </Screen>
+    </CaptureScreen>
   );
 }

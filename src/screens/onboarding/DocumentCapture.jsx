@@ -1,8 +1,8 @@
 import { Platform, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 
-import Screen from "@/components/ui/Screen";
-import AppBar from "@/components/partner/AppBar";
+import { toast } from "@/components/ui/Toast";
+import CaptureScreen from "@/components/partner/CaptureScreen";
 import PhotoCapture from "@/components/partner/PhotoCapture";
 import { useOnboarding } from "@/context/OnboardingContext";
 import client from "@/api/client";
@@ -54,21 +54,21 @@ export default function DocumentCapture() {
   async function upload(asset) {
     await uploadDocumentAsset(docType, asset);
     refreshOnboardingStatus();
+    toast(`${label} uploaded`);
     navigation.goBack();
   }
 
   return (
-    <Screen>
-      <AppBar title={`Upload · ${label}`} onBack />
+    <CaptureScreen title={label}>
       <PhotoCapture
         facing="back"
-        frame={<View className="h-[158px] w-[250px] rounded-[14px] border-2 border-dashed border-primary" />}
+        frame={<View className="h-[158px] w-[250px] rounded-input border-2 border-dashed border-primary-border" />}
         hint={`Align your ${label.toLowerCase()} within the frame`}
         guidelines={GUIDELINES}
         quality={PHOTO_QUALITY}
         subject={label.toLowerCase()}
         onUpload={upload}
       />
-    </Screen>
+    </CaptureScreen>
   );
 }

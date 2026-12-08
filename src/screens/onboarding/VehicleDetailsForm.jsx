@@ -1,99 +1,34 @@
 import { useEffect, useState, useRef } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bike, Building2, FileText, Hash, Leaf, Package, ShieldCheck, Zap } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
 import DatePickerField, { toDateOnlyString } from "@/components/ui/DatePickerField";
+import Field, { FormMessage } from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
-import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
-import { cn } from "@/lib/utils";
+import { toast } from "@/components/ui/Toast";
+import OnboardingLayout, { PageTitle } from "@/components/partner/OnboardingLayout";
+import OptionCard from "@/components/partner/OptionCard";
+import StepHeader from "@/components/partner/StepHeader";
 import client from "@/api/client";
 import { VEHICLE_TYPES } from "@/mocks/fixtures";
 
-function Field({ label, children }) {
-  return (
-    <View className="gap-1.5">
-      <Text className="text-xs font-jakarta-medium text-muted-foreground">{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function SegmentedControl({ options, value, onChange }) {
-  return (
-    <View className="h-11 w-full flex-row gap-1 rounded-full bg-[#f5f5f5] p-1">
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            onPress={() => onChange(option.value)}
-            className={cn(
-              "h-9 flex-1 items-center justify-center rounded-full",
-              selected && "bg-primary",
-            )}
-          >
-            <Text
-              className={cn(
-                "text-xs",
-                selected
-                  ? "font-jakarta-semibold text-white"
-                  : "font-jakarta-medium text-muted-foreground",
-              )}
-            >
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
+// How each vehicle type is shown (values and labels come from VEHICLE_TYPES).
+const VEHICLE_LOOK = {
+  "2_wheeler": { icon: Bike, subtitle: "Petrol" },
+  ev_2_wheeler: { icon: Zap, subtitle: "Electric" },
+  non_rto_2_wheeler: { icon: Bike, subtitle: "Low-speed, no RC" }, // prototype: bike icon on the 3rd card
+};
 
 // Veg / Non-veg fleet, asked once at onboarding. Veg riders carry a dedicated bag and get the orders
 // where a customer asked for a veg-only rider; Non-veg ('standard' on the server) deliver everything.
 const FLEET_OPTIONS = [
-  { value: "veg", label: "Veg", hint: "Veg-Only Fleet — veg orders, carried in a dedicated veg bag" },
-  { value: "standard", label: "Non-veg", hint: "Standard Fleet — all orders, veg and non-veg" },
+  { value: "veg", icon: Leaf, tone: "success", title: "Veg-only fleet", subtitle: "Veg orders only, carried in a dedicated veg bag" },
+  { value: "standard", icon: Package, tone: "muted", title: "All orders", subtitle: "Veg and non-veg deliveries" },
 ];
-
-function FleetChoice({ value, onChange }) {
-  return (
-    <View className="flex-row gap-3">
-      {FLEET_OPTIONS.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            onPress={() => onChange(option.value)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected }}
-            className={cn(
-              "flex-1 gap-1 rounded-2xl border p-3",
-              selected ? "border-2 border-primary bg-primary-tint" : "border-border bg-white",
-            )}
-          >
-            <View className="flex-row items-center gap-2">
-              <View
-                className={cn(
-                  "h-4 w-4 items-center justify-center rounded-full border-2",
-                  selected ? "border-primary" : "border-muted-foreground",
-                )}
-              >
-                {selected && <View className="h-2 w-2 rounded-full bg-primary" />}
-              </View>
-              <Text className="font-jakarta-semibold text-sm">{option.label}</Text>
-            </View>
-            <Text className="text-xs text-muted-foreground">{option.hint}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 // The minimum the review needs: what the vehicle is and its registration. A non-RTO EV (low-speed
 // scooter) has no registration, so for it only the model is asked for. The server refuses a
@@ -192,6 +127,7 @@ export default function VehicleDetailsForm() {
       // screen (same query key) would keep showing pre-edit values for up to staleTime.
       queryClient.invalidateQueries({ queryKey: ["partner", "profile"] });
       if (fromProfile) {
+        toast("Changes saved");
         navigation.goBack();
       } else {
         navigation.navigate("OnboardingBankDetails");
@@ -203,98 +139,96 @@ export default function VehicleDetailsForm() {
     }
   }
 
+  const noRegistration = type === "non_rto_2_wheeler";
+
   return (
-    <Screen>
-      <AppBar title="Vehicle details" />
-
-      <ScrollView className="w-full px-6 pt-4" contentContainerClassName="gap-4 pb-6">
-        {/* See PersonalInformation.jsx's identical fix — fromProfile is a standalone edit that
-            goes straight back to Profile on save, not step 4 of anything. */}
-        {!fromProfile && (
-          <View className="gap-2">
-            <Text className="font-jakarta-semibold text-[13px] text-muted-foreground">
-              Step 3 of 4 · Vehicle details
-            </Text>
-            <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-              <View className="h-full rounded-full bg-primary" style={{ width: "75%" }} />
-            </View>
-          </View>
-        )}
-
-        {askFleet && (
-          <Field label="Which orders will you deliver?">
-            <FleetChoice value={fleetType} onChange={setFleetType} />
-          </Field>
-        )}
-
-        <Field label="Vehicle type">
-          <SegmentedControl options={VEHICLE_TYPES} value={type} onChange={setType} />
-        </Field>
-
-        <Field label="Vehicle model">
-          <Input value={model} onChangeText={setModel} className="rounded-2xl" />
-        </Field>
-
-        <Field label="Vehicle registration number">
-          <Input
-            value={number}
-            onChangeText={setNumber}
-            autoCapitalize="characters"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="RC number">
-          <Input
-            value={rcNumber}
-            onChangeText={setRcNumber}
-            autoCapitalize="characters"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="Insurance provider">
-          <Input value={insuranceProvider} onChangeText={setInsuranceProvider} className="rounded-2xl" />
-        </Field>
-
-        <Field label="Insurance policy number">
-          <Input
-            value={insuranceNumber}
-            onChangeText={setInsuranceNumber}
-            autoCapitalize="characters"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="Insurance validity">
-          <DatePickerField
-            value={insuranceValidTill}
-            onChange={setInsuranceValidTill}
-            placeholder="Select insurance validity date"
-            minimumDate={tenYearsAgo}
-            maximumDate={twentyYearsAhead}
-          />
-        </Field>
-
-        {profileError && (
-          <Text className="text-center text-sm text-destructive" onPress={() => refetchProfile()}>
-            Couldn&rsquo;t load your current details — tap to retry before editing
-          </Text>
-        )}
-
-        <View className="w-full pt-2">
-          <Button disabled={submitting || profileError} onPress={handleSubmit}>
-            {submitting ? "Saving…" : "Continue"}
+    <OnboardingLayout
+      footer={
+        <>
+          {error ? <FormMessage>{error}</FormMessage> : null}
+          <Button disabled={profileError} loading={submitting} onPress={handleSubmit}>
+            {fromProfile ? "Save changes" : "Continue"}
           </Button>
-        </View>
+        </>
+      }
+    >
+      {!fromProfile && <StepHeader step={3} total={4} label="Your vehicle" />}
+      <PageTitle
+        title={fromProfile ? "Vehicle details" : "How will you deliver?"}
+        subtitle={fromProfile ? undefined : "You can change this later from Profile."}
+      />
 
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+      {profileError && (
+        <FormMessage onPress={() => refetchProfile()}>
+          Couldn&rsquo;t load your current details. Tap to retry before editing.
+        </FormMessage>
+      )}
 
-        <Text className="text-center text-xs text-muted-foreground">
-          Make sure your RC and insurance are valid — we&rsquo;ll verify these against your uploaded
-          documents.
-        </Text>
-      </ScrollView>
-    </Screen>
+      <View className="flex-row items-stretch gap-[10px]" accessibilityRole="radiogroup" accessibilityLabel="Vehicle type">
+        {VEHICLE_TYPES.map((option) => (
+          <OptionCard
+            key={option.value}
+            layout="tile"
+            selected={type === option.value}
+            onPress={() => setType(option.value)}
+            icon={VEHICLE_LOOK[option.value]?.icon ?? Bike}
+            title={option.label}
+            subtitle={VEHICLE_LOOK[option.value]?.subtitle}
+          />
+        ))}
+      </View>
+
+      {askFleet && (
+        <Field label="Fleet preference">
+          <View className="gap-2" accessibilityRole="radiogroup" accessibilityLabel="Fleet preference">
+            {FLEET_OPTIONS.map((option) => (
+              <OptionCard
+                key={option.value}
+                selected={fleetType === option.value}
+                onPress={() => setFleetType(option.value)}
+                icon={option.icon}
+                tone={option.tone}
+                title={option.title}
+                subtitle={option.subtitle}
+              />
+            ))}
+          </View>
+        </Field>
+      )}
+
+      <Field label="Vehicle model">
+        <Input icon={Bike} value={model} onChangeText={setModel} placeholder="e.g. Honda Activa 6G" />
+      </Field>
+
+      <Field label={noRegistration ? "Registration number (if any)" : "Registration number"}>
+        <Input icon={Hash} value={number} onChangeText={setNumber} autoCapitalize="characters" placeholder="KA 01 AB 1234" />
+      </Field>
+
+      <Field label="RC number">
+        <Input icon={FileText} value={rcNumber} onChangeText={setRcNumber} autoCapitalize="characters" />
+      </Field>
+
+      <Field label="Insurance provider">
+        <Input icon={Building2} value={insuranceProvider} onChangeText={setInsuranceProvider} />
+      </Field>
+
+      <Field label="Insurance policy number">
+        <Input icon={ShieldCheck} value={insuranceNumber} onChangeText={setInsuranceNumber} autoCapitalize="characters" />
+      </Field>
+
+      <Field label="Insurance valid till">
+        <DatePickerField
+          value={insuranceValidTill}
+          onChange={setInsuranceValidTill}
+          placeholder="Select insurance validity date"
+          minimumDate={tenYearsAgo}
+          maximumDate={twentyYearsAhead}
+        />
+      </Field>
+
+      <Text className="font-jakarta-medium text-caption text-ink-2">
+        Make sure your RC and insurance are valid: we&rsquo;ll check these against your uploaded documents.
+      </Text>
+    </OnboardingLayout>
   );
 }

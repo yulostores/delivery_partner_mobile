@@ -1,61 +1,70 @@
-import { Pressable, View } from "react-native";
+import { useState } from "react";
+import { View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import { Ban, BadgeCheck, Bike, Clock, Package, Repeat, Wallet } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
+import IconTile from "@/components/ui/IconTile";
+import Sheet from "@/components/ui/Sheet";
 import Text from "@/components/ui/Text";
+import useScreenTimers from "@/lib/useScreenTimers";
+import { isReducedMotion, MOTION } from "@/motion";
 
 const VEG_FEATURES = [
-  { icon: "📦", label: "Dedicated bag — never used for non-veg orders" },
-  { icon: "✅", label: "Veg handling certification complete" },
-  { icon: "🚫", label: "Non-veg order offers will never appear" },
-  { icon: "💰", label: "Idle-time pay while you wait online" },
-  { icon: "🔁", label: "Request a fleet change via your profile" },
+  { icon: Package, tone: "success", label: "Dedicated bag — never used for non-veg orders" },
+  { icon: BadgeCheck, tone: "success", label: "Veg handling certification complete" },
+  { icon: Ban, tone: "muted", label: "Non-veg order offers will never appear" },
+  { icon: Clock, tone: "primary", label: "Idle-time pay while you wait online" },
+  { icon: Repeat, tone: "info", label: "Request a fleet change via your profile" },
 ];
 const STANDARD_FEATURES = [
-  { icon: "📦", label: "All order types — veg, non-veg, and packaged goods" },
-  { icon: "🚴", label: "Widest pool of nearby orders to pick from" },
-  { icon: "💰", label: "Standard per-delivery payout rate" },
-  { icon: "🔁", label: "Request a fleet change via your profile" },
+  { icon: Package, tone: "primary", label: "All order types — veg, non-veg, and packaged goods" },
+  { icon: Bike, tone: "info", label: "Widest pool of nearby orders to pick from" },
+  { icon: Wallet, tone: "success", label: "Standard per-delivery payout rate" },
+  { icon: Repeat, tone: "info", label: "Request a fleet change via your profile" },
 ];
 
-// Presented as a transparentModal (see RootNavigator.jsx) so it overlays
-// Home with a dark scrim instead of pushing a full new screen, matching the
-// Figma "Bottom Sheet" component.
+// Opened from Home's fleet chip. A transparentModal route (see RootNavigator.jsx) holding the
+// shared bottom sheet: closing it (scrim, drag, back, "Got it") slides the sheet away first, then
+// pops the route.
 export default function FleetBadgeInfo() {
   const navigation = useNavigation();
   const { params } = useRoute();
+  const timers = useScreenTimers();
+  const [open, setOpen] = useState(true);
   const isVegFleet = params?.fleetType === "veg";
   const features = isVegFleet ? VEG_FEATURES : STANDARD_FEATURES;
 
+  function close() {
+    if (!open) return;
+    setOpen(false);
+    timers.later(
+      () => navigation.canGoBack() && navigation.goBack(),
+      isReducedMotion() ? MOTION.reduced.duration : MOTION.sheet.duration,
+    );
+  }
+
   return (
-    <View className="flex-1 justify-end bg-black/40">
-      <Pressable className="flex-1" onPress={() => navigation.goBack()} />
-
-      <View className="w-full gap-6 rounded-t-[20px] bg-card px-6 pb-12 pt-2.5 shadow-md shadow-black/20">
-        <View className="w-full items-center">
-          <View className="h-1 w-12 rounded-full bg-border-strong" />
-        </View>
-
+    <View className="flex-1">
+      <Sheet open={open} onClose={close} accessibilityLabel="Your fleet">
         <View className="gap-1">
-          <Text className="font-jakarta-bold text-xl text-foreground">
-            You&rsquo;re on the {isVegFleet ? "Veg-Only" : "Standard"} Fleet
+          <Text className="font-jakarta-bold text-title text-foreground">
+            You&rsquo;re on the {isVegFleet ? "Veg-only" : "Standard"} fleet
           </Text>
-          <Text className="text-sm text-muted-foreground">What this means for your orders</Text>
+          <Text className="text-label text-ink-2">What this means for your orders</Text>
         </View>
 
-        <View className="gap-4">
+        <View className="my-6 gap-[14px]">
           {features.map((f) => (
-            <View key={f.label} className="w-full flex-row items-center gap-3">
-              <View className="size-10 items-center justify-center rounded-xl">
-                <Text className="text-lg">{f.icon}</Text>
-              </View>
-              <Text className="flex-1 text-sm text-foreground">{f.label}</Text>
+            <View key={f.label} className="flex-row items-center gap-3">
+              <IconTile icon={f.icon} tone={f.tone} />
+              <Text className="flex-1 text-label text-foreground">{f.label}</Text>
             </View>
           ))}
         </View>
 
-        <Button onPress={() => navigation.goBack()}>Got it</Button>
-      </View>
+        <Button onPress={close}>Got it</Button>
+      </Sheet>
     </View>
   );
 }

@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useNavigation, useIsFocused } from "@react-navigation/native";
-import { Play } from "lucide-react-native";
+import { Check, Play } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import { FormMessage } from "@/components/ui/Field";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
 import ProgressBar from "@/components/partner/ProgressBar";
+import { PressableScale } from "@/motion";
+import { palette } from "@/theme/tokens";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -162,67 +165,66 @@ export default function TrainingModule() {
   }
 
   return (
-    <Screen edges={["top", "bottom"]} className="bg-[#1a1a1a]" statusBarStyle="light">
-      <AppBar theme="dark" title={`${moduleLabel} · Module ${moduleIndex} of ${totalModules}`} />
-
-      <View className="h-[236px] w-full items-center justify-center bg-[#1a1a1a]">
-        <Pressable
-          onPress={handlePlay}
-          accessibilityLabel="Play training video"
-          className="size-14 items-center justify-center rounded-full bg-white"
-        >
-          <Play size={22} color="#ff5f00" fill="#ff5f00" style={{ marginLeft: 3 }} />
-        </Pressable>
+    <Screen edges={["top", "bottom"]} className="bg-foreground" statusBarStyle="light">
+      <View className="h-14 justify-center px-6">
+        <Text accessibilityRole="header" numberOfLines={1} className="font-jakarta-semibold text-label text-white">
+          {moduleLabel} · Module {moduleIndex} of {totalModules}
+        </Text>
       </View>
 
-      <View className="w-full flex-1 bg-background pb-12 pt-3.5">
+      <View className="h-[220px] w-full items-center justify-center bg-foreground">
+        <PressableScale
+          kind="round"
+          onPress={handlePlay}
+          disabled={isPlaying || isDone}
+          accessibilityRole="button"
+          accessibilityLabel={isDone ? "Video watched" : isPlaying ? "Playing" : "Play training video"}
+          className="size-16 items-center justify-center rounded-full bg-card"
+        >
+          {isDone ? (
+            <Check size={28} color={palette.green} strokeWidth={2.4} />
+          ) : (
+            <Play size={24} color={palette.orange} fill={palette.orange} style={{ marginLeft: 3 }} />
+          )}
+        </PressableScale>
+      </View>
+
+      <View className="w-full flex-1 rounded-t-panel bg-background pt-5">
         <View className="gap-2 px-6">
-          <ProgressBar value={pct} size="sm" />
+          <ProgressBar value={pct} size="sm" accessibilityLabel="Video progress" />
           <View className="w-full flex-row justify-between">
-            <Text className="font-jakarta-medium text-xs text-muted-foreground">
-              {formatDuration(localWatchedSeconds)}
-            </Text>
-            <Text className="font-jakarta-medium text-xs text-muted-foreground">
-              {formatDuration(durationSeconds)}
-            </Text>
+            <Text className="font-jakarta-medium text-caption text-ink-2">{formatDuration(localWatchedSeconds)}</Text>
+            <Text className="font-jakarta-medium text-caption text-ink-2">{formatDuration(durationSeconds)}</Text>
           </View>
         </View>
 
-        <View className="flex-1 justify-between px-6 pt-[17px]">
-          <View className="gap-[18px]">
-            <Text className="font-jakarta-semibold text-lg text-foreground">
-              Veg order handling &amp; bag hygiene
-            </Text>
-            <View className="gap-[18px]">
-              {CHECKLIST.map((label, i) => {
-                const done = pct >= (i + 1) * 25;
-                return (
-                  <View key={label} className="flex-row items-center gap-2">
-                    <View className={cn("size-2 rounded-full", done ? "bg-success" : "bg-border-strong")} />
-                    <Text
-                      className={cn(
-                        "flex-1 text-sm",
-                        done ? "text-foreground" : "text-muted-foreground",
-                      )}
-                    >
-                      {label}
-                    </Text>
-                    {done && <Text className="font-jakarta-bold text-sm text-success">✓</Text>}
+        <View className="flex-1 justify-between gap-4 px-6 pb-4 pt-5">
+          <Card className="gap-[14px]">
+            <Text className="font-jakarta-bold text-heading text-foreground">Veg order handling &amp; bag hygiene</Text>
+            {CHECKLIST.map((label, i) => {
+              const done = pct >= (i + 1) * 25;
+              return (
+                <View key={label} className="flex-row items-center gap-[10px]" accessible accessibilityLabel={`${label}${done ? ", covered" : ""}`}>
+                  <View
+                    className={cn(
+                      "size-5 items-center justify-center rounded-full",
+                      done ? "bg-success" : "border-[1.5px] border-border-strong bg-card",
+                    )}
+                  >
+                    {done && <Check size={12} color={palette.white} strokeWidth={2.6} />}
                   </View>
-                );
-              })}
-            </View>
+                  <Text className={cn("flex-1 text-label", done ? "text-foreground" : "text-ink-2")}>{label}</Text>
+                </View>
+              );
+            })}
+          </Card>
+
+          <View className="gap-3">
+            {error ? <FormMessage>{error}</FormMessage> : null}
+            <Button disabled={!isDone} loading={completing} onPress={handleCompleteModule}>
+              {isDone ? "Continue to results" : "Watch the video to continue"}
+            </Button>
           </View>
-
-          {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
-
-          <Button
-            variant={isDone ? "default" : "disabled"}
-            disabled={!isDone || completing}
-            onPress={handleCompleteModule}
-          >
-            {completing ? "Submitting…" : isDone ? "Continue to results" : "Continue — watch to unlock"}
-          </Button>
         </View>
       </View>
     </Screen>

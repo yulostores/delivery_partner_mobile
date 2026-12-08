@@ -1,31 +1,88 @@
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import Animated from "react-native-reanimated";
+import {
+  Banknote,
+  Clock,
+  Coffee,
+  Layers,
+  Leaf,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Wallet,
+  Zap,
+} from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import Screen from "@/components/ui/Screen";
+import Input from "@/components/ui/Input";
+import Sheet from "@/components/ui/Sheet";
 import Text from "@/components/ui/Text";
+import { toast } from "@/components/ui/Toast";
 import DeliveryMap from "@/components/delivery/DeliveryMap";
-import BottomNav from "@/components/partner/BottomNav";
+import OptionCard from "@/components/partner/OptionCard";
+import RingTimer from "@/components/partner/RingTimer";
 import client from "@/api/client";
+import { resetProofsFor } from "@/api/photoProof";
 import { formatCurrency } from "@/lib/format";
 import { isOrderGone, leaveGoneOrder } from "@/lib/orderGone";
+import useScreenTimers from "@/lib/useScreenTimers";
+import { cn } from "@/lib/utils";
+import { SKIP_REASONS } from "@/mocks/fixtures";
 import { getCurrentRoute } from "@/navigation/navigationRef";
-import { goToTab, leaveOffer } from "@/navigation/tabs";
+import { closeOffer, goToTab, leaveOffer } from "@/navigation/tabs";
+import { isReducedMotion, MOTION, useDing } from "@/motion";
+import { palette } from "@/theme/tokens";
 
-const MAP_BG = { veg: "#0d1a0d", standard: "#0d0d1f" };
+// Order offer (prototype `#orderSheet` + `#reasonSheet`; spec Flow 2 "Order offer states").
+//
+// Opened by the order_offer socket event, a notification tap, or a resume (currentOrder.js), on
+// top of whatever the rider was looking at. It shows the trip on the live map under a locked
+// sheet: no handle, and scrim, drag and back do nothing (QA fix #10); Accept, Skip, or let it
+// expire. Skip swaps in the reason sheet, which can be dismissed back to the offer.
+//
+// Leaving: Accept → the pickup screen; a skip or expiry closes the offer and says so in a toast
+// (this replaced the separate "Order skipped" screen, as in the spec). The 22 s is the server's:
+// the countdown runs to a fixed deadline, not from when this screen opened.
+
+// The backend's reason enum (order.controller.js rejectSchema), not the prototype's list:
+// "Payout is too low" and "Vehicle issue" would be refused. "Other" needs a note.
+const REASON_ICONS = {
+  "Restaurant too far": MapPin,
+  "Drop location too far": Navigation,
+  "Too many active orders": Layers,
+  "Taking a break": Coffee,
+  Other: MessageSquare,
+};
+
+const SKIPPED_TOAST = "Order skipped · finding you a better one";
 
 // pickupKm/totalKm are null whenever the partner has no fresh location ping on file (see
-// buildOfferPayload) — true for every partner right now, since expo-location pings aren't wired
-// until a later step. Showing the literal string "null km" would be a real, visible regression
-// the moment real orders replace the mocks (which always had numbers here).
-const formatKm = (km) => (km == null ? "—" : `${km} km`);
+// buildOfferPayload). Never show "null km".
+const km = (value) => (value == null ? null : `${value} km`);
 
-function MetricCell({ label, value }) {
+function Stop({ caption, title, subtitle, last }) {
   return (
-    <View className="flex-1 gap-0.5">
-      <Text className="font-jakarta-bold text-lg text-foreground">{value}</Text>
-      <Text className="text-xs text-muted-foreground">{label}</Text>
+    <View className="flex-row gap-[14px]">
+      <View className="items-center pt-1">
+        <View className={cn("size-3 rounded-full border-[3px]", last ? "border-foreground" : "border-primary")} />
+        {!last && <View className="my-1 w-0.5 flex-1 rounded-full bg-border" style={{ minHeight: 28 }} />}
+      </View>
+      <View className={cn("flex-1 gap-0.5", !last && "pb-3")}>
+        <Text className="font-jakarta-bold text-caption uppercase tracking-[0.48px] text-ink-2">{caption}</Text>
+        {title ? (
+          <Text className="font-jakarta-semibold text-label text-foreground" numberOfLines={1}>
+            {title}
+          </Text>
+        ) : null}
+        {subtitle ? (
+          <Text className="font-jakarta-medium text-caption text-ink-2" numberOfLines={2}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -33,11 +90,10 @@ function MetricCell({ label, value }) {
 export default function IncomingOrder() {
   const navigation = useNavigation();
   const { params } = useRoute();
-  // `params` IS the real order object now (orderId, restaurantName, fleetType, ... — the exact
-  // shape server/services/deliveryAssignment.service.js's buildOfferPayload produces), pushed
-  // either by the order_offer socket event or a GET /partner/orders/current resume (Home.jsx or
-  // OrdersTab.jsx). Reached with no order at all shouldn't happen via normal navigation anymore,
-  // but bail to Home rather than crash on order.fleetType below if it ever is.
+  const timers = useScreenTimers();
+  // `params` IS the real order object (orderId, restaurantName, fleetType, ... — the exact shape
+  // server/services/deliveryAssignment.service.js's buildOfferPayload produces). Reached with no
+  // order at all shouldn't happen, but bail to Home rather than crash if it ever is.
   const order = params?.orderId ? params : null;
 
   // Counted down to a fixed deadline, not from when this screen opened: an offer that reached
@@ -53,72 +109,125 @@ export default function IncomingOrder() {
   }
   const remaining = () => Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
   const [secondsLeft, setSecondsLeft] = useState(() => (order ? remaining() : 0));
+  // The ring's full circle: the offer window as the server sent it, or what was left on arrival.
+  const totalRef = useRef(Math.max(order?.countdownSeconds ?? 0, secondsLeft, 1));
+
+  // "offer" | "reason" | null (both sheets closing on the way out)
+  const [stage, setStage] = useState("offer");
   const [accepting, setAccepting] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState(null);
-  const skippedRef = useRef(false);
+  const finishedRef = useRef(false);
+
+  const [reason, setReason] = useState(null);
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [reasonError, setReasonError] = useState(null);
+
+  const dingStyle = useDing({ active: stage === "offer" && !accepted });
 
   useEffect(() => {
     if (!order) goToTab("HomeOffline");
-  }, [order, navigation]);
+  }, [order]);
 
-  // Explicit "Skip" tap — goes through the reason picker, which calls the real reject API. Doesn't
-  // mark the offer as finished: the rider can close the picker and still accept, and the countdown
-  // keeps running underneath it (the picker sends them on when it actually rejects).
-  function handleSkip() {
-    if (skippedRef.current || accepting) return;
-    navigation.navigate("OrdersReject", { orderId: order.orderId });
+  // Closes both sheets, lets them slide away, then drops the offer and shows the toast.
+  function leaveWithToast(message, kind = "ok") {
+    finishedRef.current = true;
+    setStage(null);
+    timers.later(() => {
+      closeOffer(navigation);
+      toast(message, kind);
+    }, isReducedMotion() ? MOTION.reduced.duration : MOTION.sheet.duration);
   }
 
   // Countdown reaching 0 — the backend's own periodic sweep (server/socket.js's
   // sweepExpiredOffers) already expires and reassigns this offer server-side within ~5s
-  // regardless of what the client does, so there's nothing to tell it here. Distinct from
-  // handleSkip: no reason to collect, so this skips the picker sheet entirely.
+  // regardless of what the client does, so there's nothing to tell it here.
   function handleTimeout() {
-    if (skippedRef.current) return;
-    skippedRef.current = true;
-    // Only moves the rider on if they are still looking at this offer (or its skip picker) — not
-    // when the picker already rejected it and they have moved on.
+    if (finishedRef.current) return;
+    // Only moves the rider on if they are still looking at this offer.
     const current = getCurrentRoute();
     const onThisOffer =
-      (current?.name === "OrdersIncoming" || current?.name === "OrdersReject") &&
-      String(current.params?.orderId) === String(order.orderId);
-    // `timedOut`: the rider didn't skip — the offer ran out — and the screen says so.
-    if (onThisOffer) leaveOffer(navigation, "OrdersSkipConfirmed", { timedOut: true });
+      current?.name === "OrdersIncoming" && String(current.params?.orderId) === String(order.orderId);
+    if (!onThisOffer) {
+      finishedRef.current = true;
+      return;
+    }
+    // QA fix #11: running out while choosing a reason counts as a skip, not a miss.
+    if (stage === "reason") leaveWithToast(SKIPPED_TOAST);
+    else leaveWithToast("Order passed to another rider", "warn");
   }
 
   useEffect(() => {
-    if (!order || skippedRef.current) return; // already accepted/skipped, or nothing to count down
+    if (!order || finishedRef.current || accepted) return undefined;
     if (secondsLeft <= 0) {
       handleTimeout();
-      return;
+      return undefined;
     }
     // Re-read from the deadline each tick, so time spent with the app paused still counts.
     const id = setTimeout(() => setSecondsLeft(remaining()), 1000);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secondsLeft, order]);
+  }, [secondsLeft, order, accepted]);
 
   async function handleAccept() {
-    if (skippedRef.current || accepting) return;
+    if (finishedRef.current || accepting || accepted) return; // double taps are ignored
     setAccepting(true);
     setError(null);
     try {
       await client.post(`/partner/orders/${order.orderId}/accept`);
-      skippedRef.current = true;
-      leaveOffer(navigation, "DeliveryPickup", { order });
+      finishedRef.current = true;
+      resetProofsFor(order.orderId); // spec: photos reset when a new order is accepted
+      setAccepted(true);
+      setAccepting(false);
+      // Spec: the button shows it took, then Pickup pushes (650 ms; near-instant when reduced).
+      timers.later(
+        () => leaveOffer(navigation, "DeliveryPickup", { order }),
+        isReducedMotion() ? 50 : MOTION.offerFill.duration,
+      );
     } catch (err) {
+      setAccepting(false);
       if (err.code === "OFFER_EXPIRED" || err.code === "NOT_YOUR_OFFER") {
-        // Too late — say so. This used to drop the rider on Home without a word, so an Accept
-        // that didn't take looked like the app ignoring them.
-        skippedRef.current = true;
-        leaveOffer(navigation, "OrdersSkipConfirmed", { timedOut: true });
+        // Too late — say so, rather than leaving the rider wondering why Accept did nothing.
+        leaveWithToast("Too late — this order went to another rider", "warn");
       } else if (isOrderGone(err)) {
         // Cancelled (or reassigned) while the offer was on screen.
-        skippedRef.current = true;
+        finishedRef.current = true;
         leaveGoneOrder(err.code);
       } else {
-        setError(err.message);
-        setAccepting(false);
+        setError(err.message || "Couldn't accept this order. Try again.");
+      }
+    }
+  }
+
+  function openReasons() {
+    if (finishedRef.current || accepting) return;
+    setReasonError(null);
+    setStage("reason");
+  }
+
+  // The real reject call. The countdown keeps running underneath, as before.
+  async function submitSkip() {
+    if (!reason || submitting || finishedRef.current) return;
+    const trimmed = notes.trim();
+    if (reason === "Other" && !trimmed) return;
+    setSubmitting(true);
+    setReasonError(null);
+    try {
+      await client.post(`/partner/orders/${order.orderId}/reject`, {
+        reason,
+        notes: reason === "Other" ? trimmed : undefined,
+      });
+      leaveWithToast(SKIPPED_TOAST);
+    } catch (err) {
+      if (err.code === "OFFER_EXPIRED" || err.code === "NOT_YOUR_OFFER") {
+        leaveWithToast(SKIPPED_TOAST);
+      } else if (isOrderGone(err)) {
+        finishedRef.current = true;
+        leaveGoneOrder(err.code);
+      } else {
+        setReasonError(err.message || "Couldn't skip this order. Try again.");
+        setSubmitting(false);
       }
     }
   }
@@ -130,86 +239,162 @@ export default function IncomingOrder() {
   // included. What the rider needs to know is whether this order needs the certified veg bag.
   const isVegOrder = Boolean(order.dedicatedBagRequired || order.vegFleetOptIn);
 
-  return (
-    // Safe-area top and bottom: Android draws the app edge to edge, so without the bottom inset
-    // the bottom bar sat behind the phone's own navigation bar and its taps went to the system
-    // bar instead (Home / Orders / Earn / Profile "not working" on this screen).
-    <Screen edges={["top", "bottom"]}>
+  const etaMin =
+    order.pickupEtaMin != null && order.customerEtaMin != null
+      ? order.pickupEtaMin + order.customerEtaMin
+      : order.customerEtaMin;
+  const isCod = order.payment === "cod";
 
-      {/* The trip on a real map: rider (their live position), restaurant and customer. Was a
-          drawn diagram (two dots and a line on a dark panel) that said nothing about where the
-          order actually is. The key stays over the map; the panel colour shows while tiles load. */}
-      <View className="h-[320px] w-full overflow-hidden" style={{ backgroundColor: MAP_BG[order.fleetType] }}>
-        <DeliveryMap pickup={order.restaurantLocation ?? undefined} destination={order.dropoffLocation ?? undefined} />
-        <View className="absolute left-3 top-3 gap-1 rounded-xl bg-white/90 px-3 py-2" pointerEvents="none">
-          <View className="flex-row items-center gap-1.5">
-            <View className="size-3 rounded-full bg-primary" />
-            <Text className="text-xs text-foreground">{order.restaurantName}</Text>
-          </View>
-          <View className="flex-row items-center gap-1.5">
-            <View className="size-3 rounded-full bg-success" />
-            <Text className="text-xs text-foreground">Customer drop</Text>
-          </View>
-        </View>
+  return (
+    <View className="flex-1 bg-background">
+      {/* The trip on the live map: rider, restaurant and customer, kept clear of the sheet. */}
+      <View style={StyleSheet.absoluteFill}>
+        <DeliveryMap
+          pickup={order.restaurantLocation ?? undefined}
+          destination={order.dropoffLocation ?? undefined}
+          bottomInset={420}
+        />
       </View>
 
-      <View className="w-full flex-1 gap-2 rounded-[20px] bg-card px-6 pt-[18px]">
-        <Text className="w-full font-jakarta-bold text-lg text-foreground">
-          {order.restaurantName}
-        </Text>
+      <Sheet open={stage === "offer"} locked onBack={() => {}} accessibilityLabel="New order request" className="pt-[22px]">
+        <View className="flex-row items-start justify-between">
+          <View className="flex-1 gap-1.5">
+            <Animated.View style={[{ alignSelf: "flex-start" }, dingStyle]}>
+              <Badge
+                variant="primary"
+                textClassName="font-jakarta-bold"
+                icon={<Zap size={14} color={palette.orangePressed} strokeWidth={1.8} />}
+              >
+                New order request
+              </Badge>
+            </Animated.View>
+            <Text className="font-jakarta-extrabold text-[36px] leading-[43px] tracking-[-0.72px] text-foreground">
+              {order.fare != null ? formatCurrency(order.fare) : "—"}
+            </Text>
+            {/* fare is the server's figure for this delivery — base + distance pay + the
+                customer's tip, the same breakdown frozen onto the order on Accept. */}
+            <Text className="font-jakarta-medium text-caption text-ink-2">Your earning · tip included</Text>
+          </View>
+          <RingTimer seconds={secondsLeft} total={totalRef.current} />
+        </View>
 
         {isVegOrder && (
-          <View className="h-9 w-full flex-row items-center rounded-lg bg-success-tint px-3">
-            <Text className="font-jakarta-semibold text-[13px] text-[#17803d]">
-              Veg-Only order — use your certified bag
+          <View className="mt-4 flex-row items-center gap-2 rounded-tile bg-success-tint px-3 py-[10px]">
+            <Leaf size={18} color={palette.greenStrong} strokeWidth={1.8} />
+            <Text className="flex-1 font-jakarta-semibold text-label text-success-strong">
+              Veg-only order · use your certified bag
             </Text>
           </View>
         )}
 
-        <View className="w-full flex-row items-center pt-0.5">
-          <MetricCell label="Pickup" value={formatKm(order.pickupKm)} />
-          <View className="h-8 w-px bg-border" />
-          <MetricCell label="Drop" value={formatKm(order.dropKm)} />
-          <View className="h-8 w-px bg-border" />
-          <MetricCell label="Total" value={formatKm(order.totalKm)} />
+        <View className="mt-4">
+          <Stop
+            caption={["Pickup", km(order.pickupKm)].filter(Boolean).join(" · ")}
+            title={order.restaurantName}
+            subtitle={order.restaurantAddress}
+          />
+          <Stop
+            caption={["Drop", km(order.dropKm)].filter(Boolean).join(" · ")}
+            subtitle={order.customerAddress || "Customer drop-off"}
+            last
+          />
         </View>
 
-        {/* fare is the server's figure for this delivery — base + distance pay + the customer's
-            tip, the same breakdown frozen onto the order on Accept. codAmount is everything the
-            customer owes (food, fees, GST and tip). */}
-        <View className="h-[52px] w-full flex-row items-center gap-2 rounded-[20px] bg-primary-tint px-4">
-          <Text className="font-jakarta-bold text-xl text-primary">
-            {order.fare != null ? formatCurrency(order.fare) : "—"}
-          </Text>
-          <Text className="flex-1 font-jakarta-medium text-xs text-muted-foreground">
-            {order.payment === "cod"
-              ? `COD — collect ${order.codAmount != null ? formatCurrency(order.codAmount) : "the order total"}`
-              : "Prepaid"}
-          </Text>
+        <View className="my-4 flex-row flex-wrap gap-2">
+          {etaMin != null && (
+            <Badge variant="muted" icon={<Clock size={14} color={palette.ink2} strokeWidth={1.8} />}>
+              {`~${etaMin} min`}
+            </Badge>
+          )}
+          {order.totalKm != null && (
+            <Badge variant="muted" icon={<Navigation size={14} color={palette.ink2} strokeWidth={1.8} />}>
+              {`${order.totalKm} km total`}
+            </Badge>
+          )}
+          {/* codAmount is everything the customer owes (food, fees, GST and tip). */}
+          <Badge
+            variant={isCod ? "warning" : "muted"}
+            icon={
+              isCod ? (
+                <Banknote size={14} color={palette.amberStrong} strokeWidth={1.8} />
+              ) : (
+                <Wallet size={14} color={palette.ink2} strokeWidth={1.8} />
+              )
+            }
+          >
+            {isCod ? `Collect cash ${order.codAmount != null ? formatCurrency(order.codAmount) : ""}`.trim() : "Prepaid"}
+          </Badge>
         </View>
 
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+        {error && <Text className="mb-3 text-center text-label text-destructive">{error}</Text>}
 
-        {/* The offer lapses and moves to the next rider when this reaches 0 — it was counted but
-            never shown, so the offer simply vanished from under a rider reading it. */}
-        <Text
-          className={`text-center font-jakarta-semibold text-sm ${secondsLeft <= 5 ? "text-destructive" : "text-muted-foreground"}`}
-          accessibilityLiveRegion="polite"
-        >
-          {secondsLeft > 0 ? `Respond within ${secondsLeft}s` : "Offer expired"}
-        </Text>
-
-        <View className="w-full flex-row items-center gap-3 pt-2">
-          <Button className="flex-1" disabled={accepting} onPress={handleAccept}>
-            {accepting ? "Accepting…" : "Accept"}
-          </Button>
-          <Button className="flex-1" variant="secondary" disabled={accepting} onPress={handleSkip}>
+        <View className="flex-row gap-[10px]">
+          <Button
+            variant="secondary"
+            className="w-[110px] px-0"
+            disabled={accepting}
+            style={accepted ? { opacity: 0.35 } : undefined}
+            onPress={accepted ? undefined : openReasons}
+          >
             Skip
           </Button>
+          <Button
+            className="flex-1"
+            variant={accepted ? "success" : "default"}
+            loading={accepting}
+            onPress={handleAccept}
+            accessibilityLabel={accepted ? "Order accepted" : "Accept order"}
+          >
+            {accepted ? "Accepted ✓" : "Accept order"}
+          </Button>
         </View>
-      </View>
+      </Sheet>
 
-      <BottomNav />
-    </Screen>
+      <Sheet
+        open={stage === "reason"}
+        onClose={() => !submitting && setStage("offer")}
+        accessibilityLabel="Why are you skipping?"
+      >
+        <Text className="font-jakarta-bold text-[20px] leading-[26px] tracking-[-0.2px] text-foreground">Why are you skipping?</Text>
+        <Text className="mb-[14px] mt-1 text-label text-ink-2">
+          {`Skipping won't affect your rating. It helps us send you better orders. ${secondsLeft}s left.`}
+        </Text>
+
+        <View className="gap-2" accessibilityRole="radiogroup">
+          {SKIP_REASONS.map((r) => (
+            <OptionCard
+              key={r}
+              title={r}
+              icon={REASON_ICONS[r]}
+              plainIcon
+              selected={reason === r}
+              onPress={() => !submitting && setReason(r)}
+            />
+          ))}
+        </View>
+
+        {reason === "Other" && (
+          <Input
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Tell us more…"
+            className="mt-3"
+            autoFocus
+            maxLength={200}
+          />
+        )}
+
+        {reasonError && <Text className="mt-3 text-center text-label text-destructive">{reasonError}</Text>}
+
+        <Button
+          className="mt-[14px]"
+          disabled={!reason || (reason === "Other" && !notes.trim())}
+          loading={submitting}
+          onPress={submitSkip}
+        >
+          Skip this order
+        </Button>
+      </Sheet>
+    </View>
   );
 }

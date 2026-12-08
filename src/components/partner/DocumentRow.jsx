@@ -1,47 +1,52 @@
-import { Pressable, View } from "react-native";
-import { ChevronRight, FileText } from "lucide-react-native";
+import { View } from "react-native";
+import { Camera, Check, ChevronRight, Upload } from "lucide-react-native";
 
 import { cn } from "@/lib/utils";
+import { PressableScale } from "@/motion";
+import { palette } from "@/theme/tokens";
+import Badge from "@/components/ui/Badge";
+import IconTile from "@/components/ui/IconTile";
 import Text from "@/components/ui/Text";
 
-const TILE_CLASS = {
-  uploaded: "bg-success-tint",
-  next: "bg-warning-tint",
-  pending: "bg-muted",
-};
-const TILE_ICON_COLOR = {
-  uploaded: "#22a853",
-  next: "#f59e0b",
-  pending: "#999999",
-};
-const CHIP_CLASS = {
-  uploaded: "bg-success-tint",
-  next: "bg-muted",
-  pending: "bg-muted",
-};
-const CHIP_TEXT_CLASS = {
-  uploaded: "text-success",
-  next: "text-muted-foreground",
-  pending: "text-muted-foreground",
-};
+// One row of the documents list (prototype `.doc`): orange icon tile, name + hint, status chip.
+// status: "verified" | "uploaded" | "next" | "pending". Rows sit inside one Card with dividers.
+// Figma A6: an 18 px chevron follows the chip.
 
-export default function DocumentRow({ label, status, onPress }) {
-  const isUploaded = status === "uploaded";
+export default function DocumentRow({ label, hint, icon, status, selfie = false, onPress, last = false }) {
+  let chip;
+  if (status === "verified") {
+    chip = (
+      <Badge className="self-center" variant="success" icon={<Check size={14} color={palette.greenStrong} strokeWidth={2.4} />}>
+        Verified
+      </Badge>
+    );
+  } else if (status === "uploaded") {
+    chip = <Badge className="self-center" variant="info">Uploaded</Badge>;
+  } else {
+    const Icon = selfie ? Camera : Upload;
+    chip = (
+      <Badge className="self-center" variant="primary" icon={<Icon size={14} color={palette.orangePressed} strokeWidth={2} />}>
+        {selfie ? "Take selfie" : "Upload"}
+      </Badge>
+    );
+  }
+
   return (
-    <Pressable
+    <PressableScale
+      kind="card"
       onPress={onPress}
-      className="w-full flex-row items-center gap-3 rounded-[20px] bg-card px-4 py-3 shadow-md shadow-black/10"
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${status === "verified" ? "verified" : status === "uploaded" ? "uploaded" : "not uploaded yet"}`}
+      accessibilityHint={status === "uploaded" || status === "verified" ? "Opens the camera to replace it" : "Opens the camera"}
+      className={cn("w-full flex-row items-center gap-3 px-4 py-[14px]", !last && "border-b border-border")}
     >
-      <View className={cn("size-10 items-center justify-center rounded-xl", TILE_CLASS[status])}>
-        <FileText size={18} color={TILE_ICON_COLOR[status]} />
+      <IconTile icon={icon} tone="primary" />
+      <View className="flex-1 gap-0.5">
+        <Text className="font-jakarta-semibold text-label text-foreground">{label}</Text>
+        {hint ? <Text className="font-jakarta-medium text-caption text-ink-2">{hint}</Text> : null}
       </View>
-      <Text className="flex-1 font-jakarta-medium text-[16px] text-foreground">{label}</Text>
-      <View className={cn("h-7 items-center justify-center rounded-full px-3", CHIP_CLASS[status])}>
-        <Text className={cn("font-jakarta-semibold text-[14px]", CHIP_TEXT_CLASS[status])}>
-          {isUploaded ? "Uploaded" : "Not uploaded"}
-        </Text>
-      </View>
-      <ChevronRight size={20} color="#999999" />
-    </Pressable>
+      {chip}
+      <ChevronRight size={18} color={palette.ink3} strokeWidth={1.8} />
+    </PressableScale>
   );
 }

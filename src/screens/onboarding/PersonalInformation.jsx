@@ -1,15 +1,17 @@
 import { useEffect, useState, useRef } from "react";
-import { Pressable, ScrollView, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CreditCard, IdCard, Mail, Phone, PhoneCall, User } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
 import DatePickerField, { toDateOnlyString } from "@/components/ui/DatePickerField";
+import Field, { FormMessage } from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
-import Screen from "@/components/ui/Screen";
+import SegmentedTabs from "@/components/ui/SegmentedTabs";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
-import { cn } from "@/lib/utils";
+import { toast } from "@/components/ui/Toast";
+import OnboardingLayout, { PageTitle } from "@/components/partner/OnboardingLayout";
+import StepHeader from "@/components/partner/StepHeader";
 import client from "@/api/client";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
 
@@ -18,46 +20,6 @@ const GENDERS = [
   { value: "female", label: "Female" },
   { value: "other", label: "Other" },
 ];
-
-function Field({ label, children }) {
-  return (
-    <View className="gap-1.5">
-      <Text className="text-xs font-jakarta-medium text-muted-foreground">{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function SegmentedControl({ options, value, onChange }) {
-  return (
-    <View className="h-11 w-full flex-row gap-1 rounded-full bg-[#f5f5f5] p-1">
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            onPress={() => onChange(option.value)}
-            className={cn(
-              "h-9 flex-1 items-center justify-center rounded-full",
-              selected && "bg-primary",
-            )}
-          >
-            <Text
-              className={cn(
-                "text-xs",
-                selected
-                  ? "font-jakarta-semibold text-white"
-                  : "font-jakarta-medium text-muted-foreground",
-              )}
-            >
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
@@ -150,6 +112,7 @@ export default function PersonalInformation() {
       // confirmed live: the PATCH itself succeeds, but the UI doesn't reflect it.
       queryClient.invalidateQueries({ queryKey: ["partner", "profile"] });
       if (fromProfile) {
+        toast("Changes saved");
         navigation.goBack();
       } else {
         navigation.navigate("OnboardingDocuments");
@@ -162,112 +125,91 @@ export default function PersonalInformation() {
   }
 
   return (
-    <Screen>
-      <AppBar title="Personal information" />
-
-      <ScrollView className="w-full px-6 pt-4" contentContainerClassName="gap-4 pb-6">
-        {/* Only meaningful inside the linear onboarding stack — fromProfile is a standalone
-            edit that goes straight back to Profile on save, not step 2 of anything, so a
-            "Step 1 of 4" label here would misleadingly imply a multi-step flow that doesn't
-            happen. */}
-        {!fromProfile && (
-          <View className="gap-2">
-            <Text className="font-jakarta-semibold text-[13px] text-muted-foreground">
-              Step 1 of 4 · Personal information
-            </Text>
-            <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-              <View className="h-full rounded-full bg-primary" style={{ width: "25%" }} />
-            </View>
-          </View>
-        )}
-
-        <Field label="Full name">
-          <Input value={fullName} onChangeText={setFullName} className="rounded-2xl" />
-        </Field>
-
-        <Field label="Email">
-          <Input
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="Mobile number">
-          {/* Read-only: this is the OTP-verified login identifier (unique, set at signup) — the
-              backend's onboarding/personal endpoint deliberately doesn't accept changing it here.
-              Showing it as freely editable when nothing submitted here would ever persist a
-              change would be misleading. */}
-          <View className="h-12 justify-center rounded-2xl border border-border bg-muted px-4">
-            <Text className="text-base text-muted-foreground">+91 {user?.phone ?? "—"}</Text>
-          </View>
-        </Field>
-
-        {/* Was loaded, checked and saved, and shown on Profile > Personal Details, but never had an
-            input — so it could only ever read "—". */}
-        <Field label="Emergency contact (optional)">
-          <Input
-            value={emergencyPhone}
-            onChangeText={setEmergencyPhone}
-            keyboardType="phone-pad"
-            maxLength={10}
-            placeholder="10-digit mobile number"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="Date of birth">
-          <DatePickerField
-            value={dob}
-            onChange={setDob}
-            placeholder="Select date of birth"
-            maximumDate={eighteenYearsAgo}
-            minimumDate={hundredYearsAgo}
-          />
-        </Field>
-
-        <Field label="Gender">
-          <SegmentedControl options={GENDERS} value={gender} onChange={setGender} />
-        </Field>
-
-        <Field label="Aadhaar number">
-          <Input
-            value={aadharNumber}
-            onChangeText={setAadharNumber}
-            keyboardType="number-pad"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="PAN number">
-          <Input
-            value={panNumber}
-            onChangeText={setPanNumber}
-            autoCapitalize="characters"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        {profileError && (
-          <Text className="text-center text-sm text-destructive" onPress={() => refetchProfile()}>
-            Couldn&rsquo;t load your current details — tap to retry before editing
-          </Text>
-        )}
-
-        <View className="w-full pt-2">
-          <Button disabled={submitting || profileError} onPress={handleSubmit}>
-            {submitting ? "Saving…" : "Continue"}
+    <OnboardingLayout
+      onBack={navigation.canGoBack()}
+      contentClassName="gap-4"
+      footer={
+        <>
+          {error ? <FormMessage>{error}</FormMessage> : null}
+          <Button disabled={profileError} loading={submitting} onPress={handleSubmit}>
+            {fromProfile ? "Save changes" : "Continue"}
           </Button>
-        </View>
+        </>
+      }
+    >
+      {/* The step header only belongs to the onboarding run; from Profile this is a standalone edit. */}
+      {!fromProfile && <StepHeader step={1} total={4} label="About you" />}
+      <PageTitle
+        title={fromProfile ? "Personal details" : "Tell us about you"}
+        subtitle="Use the name on your Aadhaar so verification is quick."
+      />
 
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+      {profileError && (
+        <FormMessage onPress={() => refetchProfile()}>
+          Couldn&rsquo;t load your current details. Tap to retry before editing.
+        </FormMessage>
+      )}
 
-        <Text className="text-center text-xs text-muted-foreground">
-          Your Aadhaar &amp; PAN are used only for identity verification and background checks.
-        </Text>
-      </ScrollView>
-    </Screen>
+      <Field label="Full name">
+        <Input icon={User} value={fullName} onChangeText={setFullName} autoComplete="name" textContentType="name" />
+      </Field>
+
+      <Field label="Date of birth">
+        <DatePickerField
+          value={dob}
+          onChange={setDob}
+          placeholder="Select date of birth"
+          maximumDate={eighteenYearsAgo}
+          minimumDate={hundredYearsAgo}
+        />
+      </Field>
+
+      <Field label="Gender">
+        <SegmentedTabs options={GENDERS} value={gender} onChange={setGender} accessibilityLabel="Gender" />
+      </Field>
+
+      <Field label="Email (optional)">
+        <Input
+          icon={Mail}
+          value={email}
+          onChangeText={setEmail}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoComplete="email"
+        />
+      </Field>
+
+      {/* Read-only: the OTP-verified login number. The personal-details endpoint doesn't change it. */}
+      <Field label="Mobile number">
+        <Input
+          icon={Phone}
+          value={user?.phone ? `+91 ${user.phone.length === 10 ? `${user.phone.slice(0, 5)} ${user.phone.slice(5)}` : user.phone}` : "—"}
+          editable={false}
+        />
+      </Field>
+
+      <Field label="Emergency contact (optional)">
+        <Input
+          icon={PhoneCall}
+          value={emergencyPhone}
+          onChangeText={setEmergencyPhone}
+          keyboardType="phone-pad"
+          maxLength={10}
+          placeholder="10-digit mobile number"
+        />
+      </Field>
+
+      <Field label="Aadhaar number">
+        <Input icon={IdCard} value={aadharNumber} onChangeText={setAadharNumber} keyboardType="number-pad" maxLength={14} />
+      </Field>
+
+      <Field label="PAN number">
+        <Input icon={CreditCard} value={panNumber} onChangeText={setPanNumber} autoCapitalize="characters" maxLength={10} />
+      </Field>
+
+      <Text className="font-jakarta-medium text-caption text-ink-2">
+        Your Aadhaar &amp; PAN are used only for identity verification and background checks.
+      </Text>
+    </OnboardingLayout>
   );
 }

@@ -1,51 +1,71 @@
-import { useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import Animated from "react-native-reanimated";
+import { Directions, Gesture, GestureDetector } from "react-native-gesture-handler";
+import { Banknote, CalendarDays, ChevronRight, Landmark, TrendingUp } from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
+import Card from "@/components/ui/Card";
 import Screen from "@/components/ui/Screen";
+import SegmentedTabs from "@/components/ui/SegmentedTabs";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
+import BarChart from "@/components/partner/BarChart";
+import EarningsCalendar from "@/components/partner/EarningsCalendar";
+import client from "@/api/client";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { usePartnerConfig } from "@/lib/partnerConfig";
-import client from "@/api/client";
+import {
+  bestBar,
+  coveredFrom,
+  dayBars,
+  dayLabel,
+  deliveriesOn,
+  monthLabel,
+  sameDay,
+  shortDate,
+  slotBars,
+  totalsOf,
+} from "@/lib/earningsView";
+import { CountUp, enter, PressableScale } from "@/motion";
+import { palette, shadows } from "@/theme/tokens";
 
-const TABS = [
-  { key: "today", label: "Today" },
-  { key: "weekly", label: "Weekly" },
-  { key: "monthly", label: "Monthly" },
-];
-
+// Earnings (prototype `#s-earnings`; spec Flow 4 "Earnings views"). Today / This week / This
+// month in segmented tabs (or swipe the hero), or a single day picked from the calendar sheet.
+// Every view has the same parts in the same order: orange hero (amount, chips, cash strip),
+// a chart, the breakdown with its payout line, then the deliveries that make it up.
+//
 // Every figure is the server's (GET /partner/earnings — the sum of each delivery's breakdown,
-// frozen when the rider accepted it): base pay for the first km, distance pay beyond them, and
-// the customer's tip, which is 100% the rider's. Nothing is added up here.
+// frozen when the rider accepted it). Period totals come straight from it. The charts and a
+// picked day are grouped here from the same delivery lines (src/lib/earningsView.js), because
+// the server has no per-day or per-hour endpoint.
+//
+// Left out from the prototype, because nothing on the server backs them: time online, daily /
+// weekend / monthly goals and milestones, the bank name on the payout line, veg idle pay (the
+// server always returns 0 — its row shows only if that ever changes).
+
+const TABS = ["today", "weekly", "monthly"];
 const money = (n) => formatCurrency(Number(n) || 0);
-const BREAKDOWN_ROWS = (data, isVeg) =>
-  [
-    { label: "Base pay", value: data.basePay },
-    { label: "Distance pay", value: data.distancePay },
-    Number(data.peakSurge) > 0 && { label: "Peak surge", value: data.peakSurge },
-    { label: "Tips", value: data.tips },
-    isVeg && { label: "Veg fleet idle-pay", value: data.idlePay },
-    // Part of totalEarned on the server — without its own row the breakdown didn't add up.
-    Number(data.incentiveBonus) > 0 && { label: "Incentives", value: data.incentiveBonus },
-    { label: "Penalties", value: -(Number(data.penalties) || 0), isPenalty: true },
-  ].filter(Boolean);
+
+function Row({ label, value, total, negative }) {
+  return (
+    <View className={cn("flex-row items-center justify-between gap-3", total && "mt-0.5 border-t border-border pt-[9px]")}>
+      <Text className={cn("flex-1 text-label", total ? "font-jakarta-bold text-foreground" : "text-ink-2")}>{label}</Text>
+      <Text className={cn("text-label", total ? "font-jakarta-bold text-foreground" : "font-jakarta-semibold text-foreground")}>
+        {negative ? `−${money(value)}` : money(value)}
+      </Text>
+    </View>
+  );
+}
 
 const deliveryTime = (at) =>
   at
-    ? new Date(at).toLocaleString("en-IN", {
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
+    ? new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })
     : "";
 
-// One delivery's line: what it paid, as the server froze it (legacy flat-rate deliveries carry
-// their own breakdown too, so they read the same way).
+// One delivery's line: what it paid, as the server froze it.
 function DeliveryLine({ d }) {
   const parts = [
     `Base ${money(d.basePay)}`,
@@ -54,225 +74,384 @@ function DeliveryLine({ d }) {
     Number(d.tip) > 0 && `Tip ${money(d.tip)}`,
     Number(d.penalty) > 0 && `Penalty −${money(d.penalty)}`,
   ].filter(Boolean);
-  const meta = [deliveryTime(d.deliveredAt), d.distanceKm != null ? `${d.distanceKm} km` : null]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = [deliveryTime(d.deliveredAt), d.distanceKm != null ? `${d.distanceKm} km` : null].filter(Boolean).join(" · ");
   return (
-    <View className="w-full flex-row items-start justify-between gap-3 py-2.5">
+    <View className="flex-row items-start justify-between gap-3 py-[10px]">
       <View className="flex-1 gap-0.5">
-        <Text className="font-jakarta-semibold text-sm text-foreground">
-          {d.restaurantName ?? "Delivery"}
-        </Text>
-        {meta ? <Text className="text-xs text-muted-foreground">{meta}</Text> : null}
-        <Text className="text-xs text-muted-foreground">{parts.join(" · ")}</Text>
+        <Text className="font-jakarta-semibold text-label text-foreground">{d.restaurantName ?? "Delivery"}</Text>
+        {meta ? <Text className="font-jakarta-medium text-caption text-ink-2">{meta}</Text> : null}
+        <Text className="font-jakarta-medium text-caption text-ink-2">{parts.join(" · ")}</Text>
       </View>
-      <Text className="font-jakarta-bold text-sm text-foreground">{money(d.total)}</Text>
+      <Text className="font-jakarta-bold text-label text-foreground">{money(d.total)}</Text>
     </View>
   );
 }
 
-const weekRange = (start, end) => {
-  const fmt = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-  return `${fmt(start)} – ${fmt(end)}`;
-};
+// Yulo pays riders weekly. "Paid on <date> · Ref <reference>" once the admin records the
+// transfer, "Payout pending" after the week ends, "In progress" while it runs.
+function payoutStatus(p) {
+  if (!p) return null;
+  if (p.status === "paid") {
+    return `Paid on ${shortDate(p.paidAt)}${p.paymentReference ? ` · Ref ${p.paymentReference}` : ""}`;
+  }
+  return p.weekEnded ? "Payout pending" : "Paid with this week's payout";
+}
+const payoutFor = (payouts, date) =>
+  (payouts ?? []).find((p) => new Date(p.periodStart) <= date && date <= new Date(p.periodEnd)) ?? null;
 
-// Yulo pays riders weekly by bank / UPI. Each week shows what it came to and whether it has been
-// paid: "Paid on <date> · Ref <reference>" once the admin records the transfer (the weekly report
-// in the super admin portal), "Payout pending" before, "This week" while it is still running.
 function WeeklyPayouts({ payouts }) {
-  if (!payouts?.length) return null;
+  const rows = (payouts ?? []).filter((p) => p.deliveriesCount > 0 || Number(p.netPayable) > 0 || p.status === "paid");
+  if (!rows.length) return null;
   return (
-    <View className="w-full gap-1 rounded-[20px] bg-card p-4 shadow-md shadow-black/10">
-      <Text className="font-jakarta-bold text-base text-foreground">Weekly payouts</Text>
-      {payouts
-        .filter((p) => p.deliveriesCount > 0 || Number(p.netPayable) > 0 || p.status === "paid")
-        .map((p, i) => {
-          const paid = p.status === "paid";
-          const status = paid
-            ? `Paid on ${new Date(p.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
-            : p.weekEnded
-              ? "Payout pending"
-              : "This week · in progress";
-          return (
-            <View key={String(p._id)}>
-              {i > 0 && <View className="h-px w-full bg-border" />}
-              <View className="w-full flex-row items-start justify-between gap-3 py-2.5">
-                <View className="flex-1 gap-0.5">
-                  <Text className="font-jakarta-semibold text-sm text-foreground">{weekRange(p.periodStart, p.periodEnd)}</Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {p.deliveriesCount} {p.deliveriesCount === 1 ? "delivery" : "deliveries"}
-                    {Number(p.tips) > 0 ? ` · tips ${money(p.tips)}` : ""}
-                  </Text>
-                  <Text className={cn("text-xs", paid ? "font-jakarta-semibold text-[#17803d]" : "text-muted-foreground")}>
-                    {status}
-                  </Text>
-                  {paid && p.paymentReference ? (
-                    <Text className="text-xs text-muted-foreground">Ref {p.paymentReference}</Text>
-                  ) : null}
-                </View>
-                <Text className="font-jakarta-bold text-sm text-foreground">{money(p.netPayable)}</Text>
-              </View>
+    <Card className="gap-0 py-3">
+      <Text className="pb-1 font-jakarta-bold text-label text-foreground">Weekly payouts</Text>
+      {rows.map((p, i) => {
+        const paid = p.status === "paid";
+        return (
+          <View key={String(p._id)} className={cn("flex-row items-start justify-between gap-3 py-[10px]", i > 0 && "border-t border-border")}>
+            <View className="flex-1 gap-0.5">
+              <Text className="font-jakarta-semibold text-label text-foreground">
+                {shortDate(p.periodStart)} – {shortDate(p.periodEnd)}
+              </Text>
+              <Text className="font-jakarta-medium text-caption text-ink-2">
+                {p.deliveriesCount} {p.deliveriesCount === 1 ? "delivery" : "deliveries"}
+                {Number(p.tips) > 0 ? ` · tips ${money(p.tips)}` : ""}
+              </Text>
+              <Text className={cn("font-jakarta-semibold text-caption", paid ? "text-success-strong" : "text-ink-2")}>
+                {paid ? "✓ " : ""}
+                {payoutStatus(p)}
+              </Text>
             </View>
-          );
-        })}
-    </View>
+            <Text className="font-jakarta-bold text-label text-foreground">{money(p.netPayable)}</Text>
+          </View>
+        );
+      })}
+    </Card>
   );
 }
 
 export default function Earnings() {
   const navigation = useNavigation();
   const { params } = useRoute();
-  const [period, setPeriod] = useState(params?.period ?? "today");
+  const [period, setPeriod] = useState(TABS.includes(params?.period) ? params.period : "today");
+  // A picked day: { date, from } — `from` is which period's lines hold it (a week can start in
+  // last month, so a day tapped on the week chart may not be in this month's lines).
+  const [picked, setPicked] = useState(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const paneDir = useRef(1);
+  const now = new Date();
+
   // From the live profile, not the sign-in snapshot — an approved fleet change wouldn't show there.
-  const { data: profileData } = useQuery({
-    queryKey: ["partner", "profile"],
-    queryFn: () => client.get("/partner/profile"),
-  });
+  const { data: profileData } = useQuery({ queryKey: ["partner", "profile"], queryFn: () => client.get("/partner/profile") });
   const isVeg = profileData?.partner?.fleetType === "veg";
   const { codEnabled } = usePartnerConfig();
 
-  const {
-    data,
-    isError,
-    refetch,
-  } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ["partner", "earnings", period],
     queryFn: () => client.get(`/partner/earnings?period=${period}`),
-    // Keeps the last period on screen while the next one loads — switching tabs used to blank
-    // the whole screen (bottom bar included) until the request finished.
+    // Keeps the last period on screen while the next one loads.
     placeholderData: keepPreviousData,
   });
-  // Two separate real endpoints on purpose (see cashLedger.service.js's full-ledger design
-  // comment) — not derived from `data` above, which only covers the selected period's earnings.
-  // Cash in hand only exists for cash-on-delivery orders — not fetched or shown while COD is off.
+  // This month's lines: the calendar's day totals and any picked day.
+  const { data: monthData } = useQuery({
+    queryKey: ["partner", "earnings", "monthly"],
+    queryFn: () => client.get("/partner/earnings?period=monthly"),
+  });
+  const { data: weekData } = useQuery({
+    queryKey: ["partner", "earnings", "weekly"],
+    queryFn: () => client.get("/partner/earnings?period=weekly"),
+    enabled: picked?.from === "weekly",
+  });
+  // Cash in hand is a separate endpoint on purpose (cashLedger.service.js), not derived from the
+  // period above. Only exists while cash on delivery is switched on.
   const { data: cashInHandData } = useQuery({
     queryKey: ["partner", "earnings", "cash-in-hand"],
     queryFn: () => client.get("/partner/earnings/cash-in-hand"),
     enabled: codEnabled,
   });
-  const cashInHand = cashInHandData?.cashInHand;
-  // Weekly payouts and whether Yulo has paid them — refreshed whenever the screen is opened.
+  const cashInHand = Number(cashInHandData?.cashInHand);
   const { data: payoutsData } = useQuery({
     queryKey: ["partner", "earnings", "payouts"],
     queryFn: () => client.get("/partner/earnings/payouts"),
   });
+  const payouts = payoutsData?.payouts;
 
-  // A failed fetch shows a retry rather than a blank page.
+  const calendarDays = useMemo(() => dayBars(monthData?.period, monthData?.deliveries), [monthData]);
+
+  function selectTab(next) {
+    paneDir.current = TABS.indexOf(next) >= TABS.indexOf(period) ? 1 : -1;
+    setPicked(null);
+    setPeriod(next);
+  }
+  function openDay(date, from = "monthly") {
+    paneDir.current = 1;
+    setPicked({ date, from });
+  }
+  const backToToday = () => selectTab("today");
+
+  const tabIndex = picked ? 0 : TABS.indexOf(period);
+  const swipe = Gesture.Race(
+    Gesture.Fling()
+      .direction(Directions.LEFT)
+      .runOnJS(true)
+      .onEnd(() => tabIndex < TABS.length - 1 && selectTab(TABS[tabIndex + 1])),
+    Gesture.Fling()
+      .direction(Directions.RIGHT)
+      .runOnJS(true)
+      .onEnd(() => (picked ? backToToday() : tabIndex > 0 && selectTab(TABS[tabIndex - 1]))),
+  );
+
+  const header = (
+    <View className="h-16 flex-row items-center justify-between px-6">
+      <Text accessibilityRole="header" className="font-jakarta-extrabold text-display text-foreground">
+        Earnings
+      </Text>
+      <PressableScale
+        kind="round"
+        onPress={() => setCalendarOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={picked ? `Pick a day. Showing ${dayLabel(picked.date)}` : "Pick a day"}
+        className={cn("size-11 items-center justify-center rounded-full border", picked ? "border-primary bg-primary" : "border-border bg-card")}
+      >
+        <CalendarDays size={20} color={picked ? palette.white : palette.ink} strokeWidth={1.8} />
+      </PressableScale>
+    </View>
+  );
+
   if (isError) {
     return (
       <Screen edges={["top"]}>
-        <AppBar title="Earnings" />
-        <View className="w-full flex-1 items-center justify-center px-6">
-          <Pressable onPress={() => refetch()}>
-            <Text className="text-center text-sm text-destructive">
-              Couldn&rsquo;t load earnings — tap to retry
-            </Text>
-          </Pressable>
+        {header}
+        <View className="flex-1 items-center justify-center px-6">
+          <PressableScale kind="small" onPress={() => refetch()} accessibilityRole="button" className="min-h-11 justify-center">
+            <Text className="text-center font-jakarta-semibold text-label text-destructive">Couldn’t load earnings — tap to retry</Text>
+          </PressableScale>
         </View>
       </Screen>
     );
   }
-  // First load: a loading line under the title rather than a blank page.
   if (!data) {
     return (
       <Screen edges={["top"]}>
-        <AppBar title="Earnings" />
-        <View className="w-full flex-1 items-center justify-center px-6">
-          <Text className="text-center text-sm text-muted-foreground">Loading earnings…</Text>
+        {header}
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="text-center text-label text-ink-2">Loading earnings…</Text>
         </View>
       </Screen>
     );
   }
 
+  // ---- The view in front of the rider ----
+  let view;
+  if (picked) {
+    const source = picked.from === "weekly" ? weekData : monthData;
+    const lines = deliveriesOn(source?.deliveries, picked.date);
+    const totals = totalsOf(lines);
+    view = {
+      key: `day:${picked.date.toDateString()}`,
+      heroLabel: dayLabel(picked.date),
+      totals,
+      lines,
+      bars: slotBars(source?.deliveries, picked.date, now),
+      chartTitle: "By time of day",
+      best: "Busiest",
+      payoutDate: picked.date,
+      empty: "No deliveries on this day.",
+      partial: false,
+    };
+  } else {
+    const lines = data.deliveries ?? [];
+    const isToday = period === "today";
+    view = {
+      key: period,
+      heroLabel: isToday
+        ? `Today · ${dayLabel(now)}`
+        : period === "weekly"
+          ? `This week · ${shortDate(data.period?.start)} – ${shortDate(data.period?.end)}`
+          : `${monthLabel(data.period?.start ?? now)} · so far`,
+      totals: data,
+      lines,
+      bars: isToday ? slotBars(lines, now, now) : dayBars(data.period, lines, now),
+      chartTitle: isToday ? "By time of day" : "By day",
+      best: isToday ? "Busiest" : "Best",
+      payoutDate: period === "monthly" ? null : now,
+      empty: `No deliveries ${data.label ?? "in this period"}.`,
+      partial: Boolean(coveredFrom(lines)),
+      byDay: !isToday,
+    };
+  }
+  const t = view.totals;
+  const orders = Number(t.orders) || 0;
+  const best = bestBar(view.bars);
+  const payoutLine = view.payoutDate ? payoutStatus(payoutFor(payouts, view.payoutDate)) : null;
+
+  const rows = [
+    { label: "Base pay", value: t.basePay },
+    { label: "Distance pay", value: t.distancePay },
+    (Number(t.peakSurge) > 0 || Number(t.incentiveBonus) > 0) && {
+      label: "Surge & incentives",
+      value: (Number(t.peakSurge) || 0) + (Number(t.incentiveBonus) || 0),
+    },
+    { label: "Tips", value: t.tips },
+    isVeg && Number(t.idlePay) > 0 && { label: "Veg fleet idle pay", value: t.idlePay },
+    Number(t.penalties) > 0 && { label: "Penalties", value: t.penalties, negative: true },
+  ].filter(Boolean);
+
+  const tabOptions = [
+    { value: "today", label: picked ? shortDate(picked.date) : "Today" },
+    { value: "weekly", label: "This week" },
+    { value: "monthly", label: "This month" },
+  ];
+
   return (
     <Screen edges={["top"]}>
-      <AppBar title="Earnings" />
+      {header}
+      <ScrollView className="flex-1" contentContainerClassName="gap-4 px-6 pb-6 pt-2.5" showsVerticalScrollIndicator={false}>
+        <SegmentedTabs
+          options={tabOptions}
+          value={picked ? "today" : period}
+          onChange={selectTab}
+          accessibilityLabel="Earnings period"
+        />
 
-      <ScrollView className="w-full flex-1" contentContainerClassName="gap-4 px-6 pb-6 pt-3">
-        <View className="w-full flex-row rounded-full bg-muted p-1">
-          {TABS.map((tab) => {
-            const active = tab.key === period;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => setPeriod(tab.key)}
-                className={cn(
-                  "h-9 flex-1 items-center justify-center rounded-full",
-                  active && "bg-primary",
-                )}
-              >
-                <Text
-                  className={cn(
-                    "text-sm",
-                    active ? "font-jakarta-semibold text-white" : "font-jakarta-medium text-muted-foreground",
-                  )}
+        {/* Hero */}
+        <GestureDetector gesture={swipe}>
+          <View className="overflow-hidden rounded-panel bg-primary p-5" style={shadows.button}>
+            <View className="absolute size-[200px] rounded-full bg-onbrand-ring" style={{ right: -60, top: -70 }} />
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="flex-1 text-label text-white">{view.heroLabel}</Text>
+              {picked ? (
+                <PressableScale
+                  kind="small"
+                  onPress={backToToday}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to today"
+                  hitSlop={8}
+                  className="rounded-full bg-white/20 px-[10px] py-[5px]"
                 >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                  <Text className="font-jakarta-bold text-caption text-white">Back to today</Text>
+                </PressableScale>
+              ) : null}
+            </View>
+            <CountUp
+              value={Number(t.totalEarned) || 0}
+              format={formatCurrency}
+              memoryKey="earnings.hero"
+              className="mt-1.5 font-jakarta-extrabold text-money leading-[48px] tracking-[-0.8px] text-white"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            />
+            <View className="mb-1.5 mt-3 flex-row flex-wrap gap-2">
+              {orders > 0 ? (
+                <>
+                  <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
+                    {`${orders} ${orders === 1 ? "order" : "orders"}`}
+                  </Badge>
+                  <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
+                    {`${money((Number(t.totalEarned) || 0) / orders)} / order`}
+                  </Badge>
+                </>
+              ) : (
+                <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
+                  No deliveries yet
+                </Badge>
+              )}
+            </View>
 
-        <View className="w-full gap-1.5 rounded-[20px] bg-primary p-4 shadow-md shadow-primary/40">
-          <Text className="font-jakarta-medium text-xs text-white">
-            Total earned {data.label}
-          </Text>
-          <Text className="font-jakarta-bold text-[36px] leading-[45px] text-white">
-            {money(data.totalEarned)}
-          </Text>
-          <Text className="text-xs text-white">
-            {data.orders} {data.orders === 1 ? "delivery" : "deliveries"} · tips {money(data.tips)} included
-          </Text>
-        </View>
-
-        <View className="w-full gap-3 rounded-[20px] bg-card p-4 shadow-md shadow-black/10">
-          <Text className="font-jakarta-bold text-base text-foreground">Breakdown</Text>
-          <View className="gap-3">
-            {BREAKDOWN_ROWS(data, isVeg).map((row) => (
-              <View key={row.label} className="w-full flex-row items-center justify-between">
-                <Text className="text-sm text-muted-foreground">{row.label}</Text>
-                <Text className="font-jakarta-medium text-sm text-foreground">
-                  {row.isPenalty
-                    ? row.value < 0
-                      ? `−${money(Math.abs(row.value))}`
-                      : "—"
-                    : money(row.value)}
-                </Text>
-              </View>
-            ))}
+            {/* Cash strip: the same in every view, since cash doesn't depend on the period. */}
+            {codEnabled && Number.isFinite(cashInHand) ? (
+              cashInHand > 0 ? (
+                <PressableScale
+                  kind="card"
+                  onPress={() => navigation.navigate("EarningsCashDeposit")}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Cash in hand ${money(cashInHand)}. Deposit`}
+                  className="mt-1.5 flex-row items-center gap-[10px] rounded-input bg-card px-3 py-[10px]"
+                >
+                  <Banknote size={18} color={palette.amberStrong} strokeWidth={1.8} />
+                  <Text className="flex-1 font-jakarta-semibold text-label text-foreground">Cash in hand {money(cashInHand)}</Text>
+                  <Text className="font-jakarta-bold text-label text-primary-pressed">Deposit</Text>
+                  <ChevronRight size={16} color={palette.orangePressed} strokeWidth={1.8} />
+                </PressableScale>
+              ) : (
+                <View className="mt-1.5 flex-row items-center gap-[10px] rounded-input bg-card px-3 py-[10px]">
+                  <Banknote size={18} color={palette.greenStrong} strokeWidth={1.8} />
+                  <Text className="flex-1 font-jakarta-semibold text-label text-foreground">No cash due · all settled</Text>
+                </View>
+              )
+            ) : null}
           </View>
-        </View>
+        </GestureDetector>
 
-        <View className="w-full gap-1 rounded-[20px] bg-card p-4 shadow-md shadow-black/10">
-          <Text className="font-jakarta-bold text-base text-foreground">Deliveries</Text>
-          {data.deliveries?.length ? (
-            data.deliveries.map((d, i) => (
-              <View key={String(d.orderId)}>
-                {i > 0 && <View className="h-px w-full bg-border" />}
-                <DeliveryLine d={d} />
+        {/* The view's pane: slides in sideways on every switch */}
+        <Animated.View key={view.key} entering={enter.pane({ dx: 20 * paneDir.current })} className="mt-1.5 gap-3">
+          <Card className="gap-3">
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="font-jakarta-bold text-label text-foreground">{view.chartTitle}</Text>
+              {best ? (
+                <Badge className="self-center" variant="success" icon={<TrendingUp size={14} color={palette.greenStrong} strokeWidth={1.8} />}>
+                  {`${view.best} ${best.name}`}
+                </Badge>
+              ) : null}
+            </View>
+            <BarChart
+              bars={view.bars}
+              highlight={best?.key}
+              onPressBar={view.byDay ? (bar) => openDay(bar.date, period) : undefined}
+            />
+            {view.partial ? (
+              <Text className="font-jakarta-medium text-caption text-ink-2">
+                Only your latest 100 deliveries are shown; earlier days are greyed out.
+              </Text>
+            ) : view.byDay ? (
+              <Text className="font-jakarta-medium text-caption text-ink-2">Tap a day to see it.</Text>
+            ) : null}
+          </Card>
+
+          <Card className="gap-[7px] px-4 py-[14px]">
+            <Text className="font-jakarta-bold text-label text-foreground">Breakdown</Text>
+            {rows.map((r) => (
+              <Row key={r.label} {...r} />
+            ))}
+            <Row label="Total" value={t.totalEarned} total />
+            {payoutLine ? (
+              <View className="mt-1 flex-row items-center gap-2">
+                <Landmark size={16} color={palette.ink2} strokeWidth={1.8} />
+                <Text className="flex-1 font-jakarta-medium text-caption text-ink-2">{payoutLine}</Text>
               </View>
-            ))
-          ) : (
-            <Text className="py-2 text-sm text-muted-foreground">
-              No deliveries {data.label ?? "in this period"}.
-            </Text>
-          )}
-        </View>
+            ) : null}
+          </Card>
 
-        <WeeklyPayouts payouts={payoutsData?.payouts} />
+          <Card className="gap-0 py-3">
+            <Text className="pb-1 font-jakarta-bold text-label text-foreground">Deliveries</Text>
+            {view.lines.length ? (
+              view.lines.map((d, i) => (
+                <View key={String(d.orderId)} className={i > 0 ? "border-t border-border" : undefined}>
+                  <DeliveryLine d={d} />
+                </View>
+              ))
+            ) : (
+              <Text className="py-2 text-label text-ink-2">{view.empty}</Text>
+            )}
+          </Card>
+        </Animated.View>
 
-        {codEnabled && (
-          <Pressable
-            onPress={() => navigation.navigate("EarningsCashDeposit")}
-            className="w-full flex-row items-center rounded-[20px] border border-destructive bg-destructive/10 p-4 shadow-md shadow-black/10"
-          >
-            <Text className="flex-1 font-jakarta-semibold text-sm text-destructive">
-              Cash in hand: {cashInHand != null ? money(cashInHand) : "…"} · Deposit now →
-            </Text>
-          </Pressable>
-        )}
+        <WeeklyPayouts payouts={payouts} />
       </ScrollView>
+
+      <EarningsCalendar
+        open={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        days={calendarDays}
+        view={picked ? "day" : period}
+        selected={picked?.date ?? null}
+        now={now}
+        onQuick={(q) => {
+          selectTab(q);
+          setCalendarOpen(false);
+        }}
+        onPickDay={(date) => (sameDay(date, now) ? selectTab("today") : openDay(date, "monthly"))}
+      />
     </Screen>
   );
 }

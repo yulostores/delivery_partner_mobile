@@ -1,20 +1,23 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Clock, Leaf, Truck } from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
+import { FormMessage } from "@/components/ui/Field";
 import AppBar from "@/components/partner/AppBar";
-import { cn } from "@/lib/utils";
+import OptionCard from "@/components/partner/OptionCard";
 import client from "@/api/client";
+import { palette } from "@/theme/tokens";
 
-// Reasons for the direction being asked for — the list used to be the leaving-the-veg-fleet one
-// for everybody, so a standard rider asking to join had to pick "Not enough orders on veg fleet".
-// Must match the server's FLEET_CHANGE_REASONS (fleetChangeRequest.controller.js).
+// Reasons for the direction being asked for. Must match the server's FLEET_CHANGE_REASONS
+// (fleetChangeRequest.controller.js).
 const REASONS = {
   standard: [
     "Not enough orders on veg fleet",
@@ -30,7 +33,18 @@ const REASONS = {
   ],
 };
 
-const FLEET_LABEL = { veg: "Veg-Only Fleet", standard: "Standard Fleet" };
+function FleetChip({ type }) {
+  if (!type) return <Badge variant="muted">—</Badge>;
+  const veg = type === "veg";
+  return (
+    <Badge
+      variant={veg ? "success" : "muted"}
+      icon={veg ? <Leaf size={14} color={palette.greenStrong} strokeWidth={2} /> : <Truck size={14} color={palette.ink2} strokeWidth={2} />}
+    >
+      {veg ? "Veg-only fleet" : "Standard fleet"}
+    </Badge>
+  );
+}
 
 export default function FleetChangeRequest() {
   const navigation = useNavigation();
@@ -41,17 +55,12 @@ export default function FleetChangeRequest() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const { data: profile } = useQuery({
-    queryKey: ["partner", "profile"],
-    queryFn: () => client.get("/partner/profile"),
-  });
+  const { data: profile } = useQuery({ queryKey: ["partner", "profile"], queryFn: () => client.get("/partner/profile") });
   const currentFleetType = profile?.partner?.fleetType;
-  // Only two fleet types exist at all, so "the other one" is unambiguous — there's no picker UI
-  // here because there's nothing to pick between.
+  // Only two fleet types exist, so "the other one" is unambiguous.
   const requestedFleetType = currentFleetType === "veg" ? "standard" : "veg";
 
-  // Also the real source for expectedResponseHours before any request has been submitted — the
-  // create endpoint only returns it once one exists, but this GET always includes it.
+  // Also the real source for expectedResponseHours before any request exists.
   const { data: history, isError: historyError, refetch: refetchHistory } = useQuery({
     queryKey: ["partner", "fleet-change-requests"],
     queryFn: () => client.get("/partner/fleet-change-requests"),
@@ -68,19 +77,16 @@ export default function FleetChangeRequest() {
         reason: selectedReason,
         notes: notes.trim() || undefined,
       });
-      // RequestSubmitted.jsx reads this same query key — invalidate so it refetches the
-      // just-created request instead of serving the pre-submission cache (60s staleTime).
+      // RequestSubmitted.jsx reads this same query key.
       queryClient.invalidateQueries({ queryKey: ["partner", "fleet-change-requests"] });
       navigation.navigate("ProfileFleetChangeSubmitted");
     } catch (err) {
       if (err.code === "ALREADY_PENDING") {
-        // Functionally the same next step either way — show the existing pending request's real
-        // status rather than blocking on an error here.
+        // Same next step: show the existing pending request's real status.
         queryClient.invalidateQueries({ queryKey: ["partner", "fleet-change-requests"] });
         navigation.navigate("ProfileFleetChangeSubmitted");
       } else {
-        // Covers the "already on the requested fleet" case (VALIDATION_ERROR) — the backend's own
-        // message already reads naturally ("You are already on the X fleet").
+        // Covers "already on the requested fleet" — the server's message reads naturally.
         setError(err.message);
       }
     } finally {
@@ -89,83 +95,47 @@ export default function FleetChangeRequest() {
   }
 
   return (
-    <Screen edges={["top"]}>
-      <AppBar title="Request Fleet Change" onBack={true} />
-
-      <View className="w-full flex-1 gap-4 px-6 pt-5">
-        <Card className="gap-2">
-          <Text className="text-xs text-muted-foreground">Current fleet</Text>
-          <View className="h-7 w-[110px] items-center justify-center rounded-full bg-primary-tint px-3">
-            <Text className="font-jakarta-semibold text-xs text-primary-hover">
-              {FLEET_LABEL[currentFleetType] ?? "—"}
-            </Text>
+    <Screen edges={["top", "bottom"]}>
+      <AppBar title="Change fleet" onBack />
+      <ScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <Card className="flex-row items-center justify-between gap-2">
+          <View className="gap-1.5">
+            <Text className="font-jakarta-medium text-caption text-ink-2">Current</Text>
+            <FleetChip type={currentFleetType} />
+          </View>
+          <ArrowRight size={20} color={palette.ink3} strokeWidth={1.8} />
+          <View className="items-end gap-1.5">
+            <Text className="font-jakarta-medium text-caption text-ink-2">Requesting</Text>
+            <FleetChip type={currentFleetType ? requestedFleetType : null} />
           </View>
         </Card>
 
-        <Card className="gap-2">
-          <Text className="text-xs text-muted-foreground">Requesting</Text>
-          <View className="h-7 w-[110px] items-center justify-center rounded-full bg-success-tint px-3">
-            <Text className="font-jakarta-semibold text-xs text-[#17803d]">
-              {FLEET_LABEL[requestedFleetType]}
+        <Text className="font-jakarta-semibold text-label text-ink-2">Why do you want to change?</Text>
+        <View className="gap-2" accessibilityRole="radiogroup">
+          {REASONS[requestedFleetType].map((reason) => (
+            <OptionCard key={reason} title={reason} selected={reason === selectedReason} onPress={() => setSelectedReason(reason)} />
+          ))}
+        </View>
+
+        <Input placeholder="Additional notes (optional)…" value={notes} onChangeText={setNotes} maxLength={300} />
+
+        {historyError ? (
+          <FormMessage onPress={() => refetchHistory()}>Couldn't load the response time — tap to retry</FormMessage>
+        ) : expectedResponseHours != null ? (
+          <View className="flex-row items-center gap-2 rounded-tile bg-success-tint px-3 py-[10px]">
+            <Clock size={16} color={palette.greenStrong} strokeWidth={1.8} />
+            <Text className="flex-1 font-jakarta-semibold text-caption text-success-strong">
+              Ops responds within {expectedResponseHours} hours
             </Text>
           </View>
-        </Card>
+        ) : null}
 
-        <Text className="pt-2 font-jakarta-semibold text-base text-foreground">
-          Why do you want to change?
-        </Text>
+        {error && <FormMessage>{error}</FormMessage>}
+      </ScrollView>
 
-        <View className="w-full gap-2.5">
-          {REASONS[requestedFleetType].map((reason) => {
-            const isSelected = reason === selectedReason;
-            return (
-              <Pressable
-                key={reason}
-                onPress={() => setSelectedReason(reason)}
-                className={cn(
-                  "h-[52px] w-full justify-center rounded-full border px-4",
-                  isSelected ? "border-2 border-primary bg-primary-tint" : "border-border bg-white",
-                )}
-              >
-                <Text
-                  className={cn(
-                    "text-sm",
-                    isSelected ? "font-jakarta-semibold text-primary-hover" : "text-foreground",
-                  )}
-                >
-                  {reason}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Input
-          className="rounded-full"
-          placeholder="Additional notes (optional)…"
-          value={notes}
-          onChangeText={setNotes}
-        />
-
-        <View className="h-11 w-full items-center justify-center rounded-[20px] bg-success-tint px-4">
-          {historyError ? (
-            <Text
-              className="font-jakarta-medium text-sm text-destructive"
-              onPress={() => refetchHistory()}
-            >
-              Couldn&rsquo;t load — tap to retry
-            </Text>
-          ) : (
-            <Text className="font-jakarta-medium text-sm text-[#17803d]">
-              ⏱ {expectedResponseHours != null ? `Ops responds within ${expectedResponseHours} hours` : "Loading…"}
-            </Text>
-          )}
-        </View>
-
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
-
-        <Button className="w-full" disabled={submitting || !currentFleetType || !selectedReason} onPress={handleSubmit}>
-          {submitting ? "Submitting…" : "Submit request"}
+      <View className="px-6 pb-4 pt-2">
+        <Button disabled={!currentFleetType || !selectedReason} loading={submitting} onPress={handleSubmit}>
+          Submit request
         </Button>
       </View>
     </Screen>

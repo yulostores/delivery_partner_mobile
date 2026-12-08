@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Image, Linking, Pressable, View } from "react-native";
+import { Image, Linking, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
+import { Check } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import { FormMessage } from "@/components/ui/Field";
 import Text from "@/components/ui/Text";
+import { palette } from "@/theme/tokens";
 
 // The shared body of the document and selfie upload screens: a live camera preview inside the
 // app (expo-camera) with the alignment frame drawn over it, a shutter, a review step (Retake /
@@ -99,63 +103,61 @@ export default function PhotoCapture({
         />
         <View className="absolute inset-0 items-center justify-center gap-[18px] p-6" pointerEvents="none">
           {frame}
-          <Text className="text-center font-jakarta-medium text-sm text-white">{hint}</Text>
+          <Text className="text-center font-jakarta-semibold text-label text-white">{hint}</Text>
         </View>
       </>
     );
   } else {
     viewfinder = (
       <View className="h-full w-full items-center justify-center gap-4 p-6">
-        <Text className="text-center font-jakarta-medium text-sm text-[#e8e2d9]">
+        <Text className="text-center font-jakarta-medium text-label text-border">
           {blocked
             ? "Camera access is turned off for this app. Turn it on in Settings to take the photo here."
             : `Allow camera access to take a photo of your ${subject}.`}
         </Text>
         {permission && (
-          <Pressable
-            onPress={blocked ? () => Linking.openSettings() : requestPermission}
-            className="rounded-full bg-primary px-5 py-2.5"
-          >
-            <Text className="font-jakarta-semibold text-sm text-white">
-              {blocked ? "Open settings" : "Allow camera"}
-            </Text>
-          </Pressable>
+          <Button size="sm" onPress={blocked ? () => Linking.openSettings() : requestPermission}>
+            {blocked ? "Open settings" : "Allow camera"}
+          </Button>
         )}
       </View>
     );
   }
 
   return (
-    <View className="w-full gap-4 px-6 pt-2">
-      <View className="h-[392px] w-full overflow-hidden rounded-[20px] bg-[#1a1a1a]">{viewfinder}</View>
+    <View className="w-full gap-[14px] px-6 pt-2">
+      <View className="h-[360px] w-full overflow-hidden rounded-hero bg-camera">{viewfinder}</View>
 
-      <View className="w-full gap-2.5 rounded-[20px] bg-card p-4 shadow-md shadow-black/10">
-        <Text className="font-jakarta-semibold text-base text-foreground">For a clear photo</Text>
+      <Card className="gap-[10px]">
+        <Text className="font-jakarta-bold text-label text-foreground">For a clear photo</Text>
         {guidelines.map((g) => (
-          <Text key={g} className="text-sm text-muted-foreground">
-            ✅ {g}
-          </Text>
+          <View key={g} className="flex-row items-center gap-2">
+            <View className="size-5 items-center justify-center rounded-full bg-success-tint">
+              <Check size={12} color={palette.greenStrong} strokeWidth={2.6} />
+            </View>
+            <Text className="flex-1 text-label text-ink-2">{g}</Text>
+          </View>
         ))}
-      </View>
+      </Card>
 
-      {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+      {error && <FormMessage>{error}</FormMessage>}
 
       <View className="gap-3 pt-2">
         {photo ? (
           <>
-            <Button disabled={busy} onPress={() => upload(photo)}>
-              {busy ? "Uploading…" : "Use photo"}
+            <Button loading={busy} onPress={() => upload(photo)}>
+              Use photo
             </Button>
-            <Button disabled={busy} onPress={() => setPhoto(null)} variant="secondary" size="sm">
+            <Button disabled={busy} onPress={() => setPhoto(null)} variant="secondary">
               Retake
             </Button>
           </>
         ) : (
           <>
-            <Button disabled={busy || !granted || !cameraReady} onPress={takePhoto}>
-              {busy ? "Uploading…" : "Capture photo"}
+            <Button disabled={!granted || !cameraReady} loading={busy} onPress={takePhoto}>
+              Capture photo
             </Button>
-            <Button disabled={busy} onPress={pickFromGallery} variant="secondary" size="sm">
+            <Button disabled={busy} onPress={pickFromGallery} variant="secondary">
               Upload from gallery
             </Button>
           </>

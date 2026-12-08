@@ -10,7 +10,8 @@
       "env": {
         "EXPO_PUBLIC_API_BASE": "https://yulo-backend-f4juo.ondigitalocean.app",
         "EXPO_PUBLIC_HERE_API_KEY": "uYU2vTpGJ9NGqqop38f6bldw6cB_9VI51gxdAJhPJfc"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -20,7 +21,20 @@
       "env": {
         "EXPO_PUBLIC_API_BASE": "https://yulo-backend-f4juo.ondigitalocean.app",
         "EXPO_PUBLIC_HERE_API_KEY": "uYU2vTpGJ9NGqqop38f6bldw6cB_9VI51gxdAJhPJfc"
-      }
+      },
+      "channel": "preview"
+    },
+    "local-backend": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE": "http://localhost:3000",
+        "EXPO_PUBLIC_HERE_API_KEY": "uYU2vTpGJ9NGqqop38f6bldw6cB_9VI51gxdAJhPJfc",
+        "YULO_ALLOW_HTTP": "1"
+      },
+      "channel": "local-backend"
     },
     "production": {
       "autoIncrement": true,
@@ -30,7 +44,8 @@
       "env": {
         "EXPO_PUBLIC_API_BASE": "https://yulo-backend-f4juo.ondigitalocean.app",
         "EXPO_PUBLIC_HERE_API_KEY": "uYU2vTpGJ9NGqqop38f6bldw6cB_9VI51gxdAJhPJfc"
-      }
+      },
+      "channel": "production"
     }
   },
   "submit": {

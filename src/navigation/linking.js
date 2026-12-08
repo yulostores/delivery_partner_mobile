@@ -38,8 +38,6 @@ export const linking = {
       },
       FleetBadgeInfo: "home/fleet-badge",
       OrdersIncoming: "orders/incoming",
-      OrdersReject: "orders/incoming/reject",
-      OrdersSkipConfirmed: "orders/skip-confirmed",
       // No :orderKey param anymore (Step 6) — these screens now receive a full real order object
       // as a route param, which isn't meaningfully URL-encodable, so a bare path is all these are.
       // Deep-linking directly into an in-progress delivery isn't a supported flow via URL.
