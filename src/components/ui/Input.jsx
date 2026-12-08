@@ -1,16 +1,61 @@
-import { TextInput } from "react-native";
+import { forwardRef, useState } from "react";
+import { Platform, TextInput, View } from "react-native";
 
 import { cn } from "@/lib/utils";
+import { palette, shadows } from "@/theme/tokens";
 
-export default function Input({ className, ...props }) {
+// Text input (prototype `.inp`; rules §2): 52 tall, radius 14, white, 1 px border. Focus turns the
+// border orange with a 4 px orange ring; `invalid` turns it red.
+//
+//   <Input icon={User} value={name} onChangeText={setName} />
+//   <Input left={<Text>+91</Text>} keyboardType="number-pad" … />
+//
+// `className` styles the box (height, radius, padding); `style` and every other prop go to the
+// TextInput inside. `icon` is a lucide component drawn at 20 px in the tertiary grey.
+
+const webNoOutline = Platform.OS === "web" ? { outlineStyle: "none" } : null;
+
+const Input = forwardRef(function Input(
+  { className, inputClassName, style, icon: Icon, left, right, invalid = false, editable = true, onFocus, onBlur, ...props },
+  ref,
+) {
+  const [focused, setFocused] = useState(false);
+
   return (
-    <TextInput
-      placeholderTextColor="#999999"
+    <View
       className={cn(
-        "h-12 w-full rounded-full border border-border bg-white px-4 font-jakarta text-[16px] text-foreground",
+        "h-[52px] w-full flex-row items-center gap-[10px] rounded-input border bg-card px-4",
+        invalid ? "border-destructive" : focused ? "border-primary" : "border-border",
+        !editable && "bg-secondary",
         className,
       )}
-      {...props}
-    />
+      style={focused && !invalid ? shadows.focus : null}
+    >
+      {Icon && <Icon size={20} color={palette.ink3} strokeWidth={1.8} />}
+      {left}
+      <TextInput
+        ref={ref}
+        editable={editable}
+        placeholderTextColor={palette.ink3}
+        className={cn(
+          "h-full flex-1 font-jakarta-medium text-body",
+          editable ? "text-foreground" : "text-ink-2",
+          inputClassName,
+        )}
+        style={[webNoOutline, style]}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        {...props}
+      />
+      {right}
+    </View>
   );
-}
+});
+
+export default Input;

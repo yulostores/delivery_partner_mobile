@@ -3,6 +3,8 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 
 import client from "@/api/client";
 import { resumeCurrentOrder } from "@/lib/currentOrder";
+import { refreshInbox } from "@/api/notifications";
+import { navigationRef } from "@/navigation/navigationRef";
 
 /**
  * Push notifications — how an order offer reaches a rider whose phone is locked or whose app is in
@@ -75,11 +77,21 @@ export function configureNotifications() {
     }
   }
 
-  // Tapping a notification while the app is running opens whatever is live for this rider — the
-  // offer, or the delivery. A tap that launches the app from closed needs nothing here: Home reads
-  // the duty status once signed in and opens the live offer itself.
-  Notifications.addNotificationResponseReceivedListener(() => {
+  // Tapping a notification while the app is running: an order offer opens whatever is live for
+  // this rider (the offer, or the delivery); anything stored in the inbox (it carries a
+  // notificationId) opens the inbox. A tap that launches the app from closed needs nothing here:
+  // Home reads the duty status once signed in and opens the live offer itself.
+  Notifications.addNotificationResponseReceivedListener((response) => {
+    const data = response?.notification?.request?.content?.data ?? {};
+    if (data.notificationId && navigationRef.isReady()) {
+      navigationRef.navigate("Inbox");
+      return;
+    }
     resumeCurrentOrder();
+  });
+  // One arriving while the app is open: the bell's dot and the list update straight away.
+  Notifications.addNotificationReceivedListener((n) => {
+    if (n?.request?.content?.data?.notificationId) refreshInbox();
   });
 }
 

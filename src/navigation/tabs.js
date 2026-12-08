@@ -22,8 +22,8 @@ export function goToTab(tab, params) {
   navigationRef.dispatch(StackActions.popTo(MAIN, { screen: tab, params }));
 }
 
-// The screens of a single order offer: the offer itself and its skip-reason sheet.
-const OFFER_ROUTES = new Set(["OrdersIncoming", "OrdersReject"]);
+// The screens of a single order offer (the skip-reason sheet lives inside it now).
+const OFFER_ROUTES = new Set(["OrdersIncoming"]);
 
 /**
  * Leaves an order offer for whatever comes next (pickup after Accept, the skipped / expired
@@ -39,5 +39,18 @@ export function leaveOffer(navigation, name, params) {
       routes: [...routes, { name, params }],
       index: routes.length,
     });
+  });
+}
+
+/**
+ * Closes an order offer after a skip or expiry and returns the rider to whatever was under it
+ * (usually Home). The offer opens on top of any screen, so this removes it rather than going to
+ * a fixed tab.
+ */
+export function closeOffer(navigation) {
+  navigation.dispatch((state) => {
+    const routes = state.routes.filter((r) => !OFFER_ROUTES.has(r.name));
+    if (routes.length === 0) return CommonActions.reset({ index: 0, routes: [{ name: MAIN }] });
+    return CommonActions.reset({ ...state, routes, index: routes.length - 1 });
   });
 }

@@ -1,18 +1,21 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
+import Animated from "react-native-reanimated";
 import { Check } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Screen from "@/components/ui/Screen";
 import Text from "@/components/ui/Text";
+import { Field, FormMessage } from "@/components/ui/Field";
 import AppBar from "@/components/partner/AppBar";
 import client from "@/api/client";
+import { enter } from "@/motion";
+import { palette } from "@/theme/tokens";
 
-// Minimal real form — the existing SupportHelp.jsx row had no subject/description UI at all
-// (nothing for POST /api/partner/support/tickets to send), so this is the smallest new screen
-// that actually collects what the backend needs.
+// Report an issue: subject + description, sent as a support ticket
+// (POST /partner/support/tickets). Then a short confirmation with "Done".
 export default function ReportIssue() {
   const navigation = useNavigation();
   const [subject, setSubject] = useState("");
@@ -20,16 +23,14 @@ export default function ReportIssue() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [submitted, setSubmitted] = useState(false);
+  const ready = subject.trim() && description.trim();
 
   async function handleSubmit() {
-    if (!subject.trim() || !description.trim() || submitting) return;
+    if (!ready || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      await client.post("/partner/support/tickets", {
-        subject: subject.trim(),
-        description: description.trim(),
-      });
+      await client.post("/partner/support/tickets", { subject: subject.trim(), description: description.trim() });
       setSubmitted(true);
     } catch (err) {
       setError(err.message);
@@ -40,55 +41,49 @@ export default function ReportIssue() {
 
   if (submitted) {
     return (
-      <Screen edges={["top"]}>
-        <AppBar title="Report an issue" onBack={true} />
-        <View className="w-full flex-1 items-center gap-6 px-6 pt-16">
-          <View className="size-16 items-center justify-center rounded-full bg-success-tint">
-            <Check size={28} color="#22a853" strokeWidth={3} />
-          </View>
-          <View className="items-center gap-1.5">
-            <Text className="text-center font-jakarta-bold text-xl text-foreground">
+      <Screen edges={["top", "bottom"]}>
+        <AppBar title="Report an issue" onBack />
+        <View className="flex-1 items-center justify-center gap-5 px-6">
+          <Animated.View entering={enter.pop({ strong: true })} className="size-20 items-center justify-center rounded-full bg-success">
+            <Check size={38} color={palette.white} strokeWidth={2.4} />
+          </Animated.View>
+          <Animated.View entering={enter.rise({ delay: 200 })} className="items-center gap-1.5">
+            <Text accessibilityRole="header" className="text-center font-jakarta-bold text-title text-foreground">
               Issue reported
             </Text>
-            <Text className="text-center text-base text-muted-foreground">
-              Our support team will get back to you soon.
-            </Text>
-          </View>
-          <Button className="w-full" onPress={() => navigation.goBack()}>
-            Done
-          </Button>
+            <Text className="text-center text-label text-ink-2">Our support team will get back to you soon.</Text>
+          </Animated.View>
+        </View>
+        <View className="px-6 pb-4">
+          <Button onPress={() => navigation.goBack()}>Done</Button>
         </View>
       </Screen>
     );
   }
 
   return (
-    <Screen edges={["top"]}>
-      <AppBar title="Report an issue" onBack={true} />
-
-      <View className="w-full flex-1 gap-4 px-6 pt-5">
-        <View className="gap-1.5">
-          <Text className="font-jakarta-medium text-xs text-muted-foreground">Subject</Text>
-          <Input value={subject} onChangeText={setSubject} placeholder="Briefly describe the issue" className="rounded-2xl" />
-        </View>
-
-        <View className="gap-1.5">
-          <Text className="font-jakarta-medium text-xs text-muted-foreground">Description</Text>
+    <Screen edges={["top", "bottom"]}>
+      <AppBar title="Report an issue" onBack />
+      <ScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <Field label="Subject">
+          <Input value={subject} onChangeText={setSubject} placeholder="Briefly describe the issue" maxLength={120} />
+        </Field>
+        <Field label="Description">
           <Input
             value={description}
             onChangeText={setDescription}
             placeholder="What happened? Include any order IDs or screens involved."
             multiline
             numberOfLines={5}
-            className="h-32 rounded-2xl py-3"
+            className="h-32 items-start py-3"
             style={{ textAlignVertical: "top" }}
           />
-        </View>
-
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
-
-        <Button disabled={!subject.trim() || !description.trim() || submitting} onPress={handleSubmit}>
-          {submitting ? "Submitting…" : "Submit"}
+        </Field>
+        {error && <FormMessage>{error}</FormMessage>}
+      </ScrollView>
+      <View className="px-6 pb-4 pt-2">
+        <Button disabled={!ready} loading={submitting} onPress={handleSubmit}>
+          Submit
         </Button>
       </View>
     </Screen>

@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Linking, StyleSheet, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { PhoneCall } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated from "react-native-reanimated";
+import { StatusBar } from "expo-status-bar";
+import { Banknote, Clock, ExternalLink, Info, Leaf, LocateFixed, Navigation, Package, Phone, Store, Wallet } from "lucide-react-native";
 
+import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import IconTile from "@/components/ui/IconTile";
 import Text from "@/components/ui/Text";
+import { FormMessage } from "@/components/ui/Field";
 import DeliveryMap from "@/components/delivery/DeliveryMap";
+import TripSteps from "@/components/partner/TripSteps";
+import { formatCurrency } from "@/lib/format";
+import { distanceKm, formatDistance } from "@/lib/geo";
 import { isOrderGone, leaveGoneOrder } from "@/lib/orderGone";
+import { enter, PressableScale } from "@/motion";
 import { goToTab } from "@/navigation/tabs";
+import useNoBack from "@/navigation/useNoBack";
+import { palette, shadows } from "@/theme/tokens";
 
 // Turn-by-turn directions in Google Maps (the app on Android, the website elsewhere). Goes by the
 // coordinates when the order has them ([lng, lat], as on the map above) — more exact than an
@@ -22,31 +34,41 @@ export function googleMapsDirectionsUrl(destination, address) {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target)}&travelmode=two-wheeler&dir_action=navigate`;
 }
 
-// Shared by "Go to Pickup" and "Navigate to Customer" — same layout in the
-// Figma design (map header + destination sheet with ETA/call/CTA), differing
-// only in which leg of the trip they show. `stage` picks pickup vs drop-off
-// fields off the order; `onArrive` decides where the CTA routes to (and, since
-// Step 6, may itself call a real API — e.g. NavigateToCustomer.jsx's prepaid-delivery
-// call — so it's awaited here with its own busy/error state).
+// Within this many km of the pin the banner says "You're here".
+const ARRIVED_KM = 0.05;
+
+const initialsOf = (name) =>
+  (name ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("") || "?";
+
+// The pickup map and the drop map (prototype `#s-pickup` / `#s-drop`): the live map full screen,
+// a dark direction banner on top, and the trip sheet at the bottom with the trip steps, who to
+// meet, ETA chips and the "Reached …" button.
 //
-// The map (DeliveryMap, platform-split — see its .native/.web files) replaces
-// what used to be a hardcoded pair of circles at a fixed pixel position (never
-// actually reflected any real coordinate). It's fed order.restaurantLocation/
-// dropoffLocation — raw [lng, lat] pairs added to the backend's
-// buildOfferPayload specifically for this (yulo_backend's
-// deliveryAssignment.service.js).
-// `arriveLabel` (optional): the action button's text for this order, when the stage's default
-// ("Reached restaurant" / "Reached customer") doesn't say what the tap does.
+// The prototype's banner reads out turns ("Turn right onto 100 Feet Road") from a scripted route.
+// The app has no turn-by-turn data, so the banner shows the live straight-line distance to the
+// pin (from the map's own GPS watch) and opens Google Maps for directions when tapped. Before the
+// first fix, or without the native map (web, Expo Go), it falls back to the order's km.
+//
+// `stage` picks pickup vs drop-off fields off the order; `onArrive` decides where the CTA goes
+// (awaited, with its own busy/error state). "Reached …" works at any distance (spec).
 export default function NavigationScreen({ stage, mapLabel, onArrive, arriveLabel }) {
   const navigation = useNavigation();
+  useNoBack(); // no stepping back out of this screen (rules §4.1)
+  const insets = useSafeAreaInsets();
   const { params } = useRoute();
   const order = params?.order;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [linkError, setLinkError] = useState(null);
+  const [me, setMe] = useState(null);
+  const [recenterKey, setRecenterKey] = useState(0);
+  const [sheetHeight, setSheetHeight] = useState(320);
 
-  // Reached with no real order (e.g. a stale/direct navigation) — bail to Home rather than crash
-  // reading order.restaurantName etc. below. Matches IncomingOrder.jsx's same guard from Step 5.
+  // Reached with no real order (e.g. a stale/direct navigation) — bail to Home rather than crash.
   useEffect(() => {
     if (!order) goToTab("HomeOffline");
   }, [order, navigation]);
@@ -54,34 +76,49 @@ export default function NavigationScreen({ stage, mapLabel, onArrive, arriveLabe
   if (!order) return null;
 
   const isPickup = stage === "pickup";
+  const isCod = order.payment === "cod";
+  const isVegOrder = Boolean(order.dedicatedBagRequired || order.vegFleetOptIn);
   const name = isPickup ? order.restaurantName : order.customerName;
   const address = isPickup ? order.restaurantAddress : order.customerAddress;
   const etaMin = isPickup ? order.pickupEtaMin : order.customerEtaMin;
-  const km = isPickup ? order.pickupKm : order.dropKm;
+  const orderKm = isPickup ? order.pickupKm : order.dropKm;
   // The flat number and the landmark, called out rather than left mid-line in the address
-  // string — they are what actually gets a rider to a door, and the address above is one
-  // comma-joined line they have to read through while holding a bag. Only on the drop leg;
-  // a restaurant has no flat number. Null on orders placed before addresses were stored in
-  // parts, in which case `address` above still contains them.
+  // string — they are what actually gets a rider to a door. Drop leg only; null on orders placed
+  // before addresses were stored in parts, in which case `address` still contains them.
   const houseNumber = isPickup ? null : order.customerHouseNumber;
   const landmark = isPickup ? null : order.customerLandmark;
+  const note = isPickup ? null : order.deliveryInstructions?.trim();
   const destination = isPickup ? order.restaurantLocation : order.dropoffLocation;
-  // The offer payload carries the customer's number (buildOfferPayload) but no restaurant number,
-  // so the call button only appears on the drop-off leg.
+  // The offer payload carries the customer's number but no restaurant number, so the call button
+  // only appears on the drop-off leg.
   const phone = isPickup ? null : order.customerPhone;
-
   const mapsUrl = googleMapsDirectionsUrl(destination, address);
 
+  const liveKm = distanceKm(me, destination);
+  const arrived = liveKm != null && liveKm <= ARRIVED_KM;
+  const distanceText = arrived
+    ? "You're here"
+    : liveKm != null
+      ? formatDistance(liveKm)
+      : orderKm != null
+        ? `${orderKm} km`
+        : "Directions";
+  const bannerSub = mapsUrl
+    ? liveKm != null
+      ? "Straight line · tap for directions in Google Maps"
+      : "Tap for directions in Google Maps"
+    : address ?? "";
+  const itemCount = (order.items ?? []).reduce((n, i) => n + (Number(i.qty) || 0), 0);
+
   function handleCall() {
-    setLinkError(null);
     Linking.openURL(`tel:${String(phone).replace(/[^\d+]/g, "")}`).catch(() =>
-      setLinkError(`Couldn’t open the dialer — call ${phone}`),
+      setError(`Couldn’t open the dialer — call ${phone}`),
     );
   }
 
   function handleOpenMaps() {
-    setLinkError(null);
-    Linking.openURL(mapsUrl).catch(() => setLinkError("Couldn’t open Google Maps on this phone."));
+    if (!mapsUrl) return;
+    Linking.openURL(mapsUrl).catch(() => setError("Couldn’t open Google Maps on this phone."));
   }
 
   async function handleArrive() {
@@ -101,62 +138,143 @@ export default function NavigationScreen({ stage, mapLabel, onArrive, arriveLabe
 
   return (
     <View className="flex-1 bg-background">
-      <View className="h-11 w-full bg-background" />
+      <StatusBar style="dark" />
 
       <View
-        className="h-[380px] w-full overflow-hidden bg-[#e8f2e8]"
+        style={StyleSheet.absoluteFill}
         accessible
-        accessibilityLabel={`${mapLabel} · ${km != null ? `${km} km` : "distance unknown"}`}
+        accessibilityLabel={`${mapLabel} · ${distanceText}`}
       >
-        <DeliveryMap destination={destination} />
+        <DeliveryMap destination={destination} destinationKind={isPickup ? "restaurant" : "customer"} recenterKey={recenterKey} bottomInset={sheetHeight} onLocation={setMe} />
       </View>
 
-      <View className="w-full flex-1 gap-4 rounded-[20px] bg-card px-6 pb-6 pt-4 shadow-md shadow-black/10">
-        <View className="w-full flex-row items-start justify-between gap-3">
-          <View className="flex-1 gap-1">
-            <Text className="font-jakarta-bold text-lg text-foreground">{name}</Text>
-            {houseNumber ? (
-              <Text className="font-jakarta-bold text-base text-foreground">{houseNumber}</Text>
-            ) : null}
-            <Text className="text-sm text-muted-foreground">{address}</Text>
-            {landmark ? (
-              <Text className="text-sm text-muted-foreground">Landmark: {landmark}</Text>
+      {/* Direction banner */}
+      <Animated.View entering={enter.rise({ distance: 8 })} className="absolute left-4 right-4" style={{ top: insets.top + 8 }}>
+        <PressableScale
+          kind="card"
+          onPress={mapsUrl ? handleOpenMaps : undefined}
+          disabled={!mapsUrl}
+          accessibilityRole="button"
+          accessibilityLabel={`${distanceText} to ${name ?? (isPickup ? "the restaurant" : "the customer")}. ${mapsUrl ? "Open directions in Google Maps" : ""}`}
+          className="flex-row items-center gap-[14px] rounded-hero bg-foreground p-[14px]"
+          style={shadows.toast}
+        >
+          <View className="size-12 items-center justify-center rounded-input bg-primary">
+            <Navigation size={24} color={palette.white} strokeWidth={1.8} />
+          </View>
+          <View className="flex-1 gap-0.5">
+            <Text className="font-jakarta-extrabold text-[20px] leading-[26px] tracking-[-0.2px] text-white">{distanceText}</Text>
+            {bannerSub ? (
+              <Text className="text-label text-white" numberOfLines={1}>
+                {bannerSub}
+              </Text>
             ) : null}
           </View>
+          {mapsUrl ? <ExternalLink size={18} color={palette.white} strokeWidth={1.8} /> : null}
+        </PressableScale>
+      </Animated.View>
+
+      {/* Trip sheet */}
+      <View
+        className="absolute bottom-0 left-0 right-0 gap-4 rounded-t-sheet bg-card px-6 pt-[14px]"
+        style={[shadows.sheet, { paddingBottom: Math.max(40, insets.bottom + 16) }]}
+        onLayout={(e) => setSheetHeight(Math.round(e.nativeEvent.layout.height))}
+      >
+        <PressableScale
+          kind="round"
+          onPress={() => setRecenterKey((k) => k + 1)}
+          accessibilityRole="button"
+          accessibilityLabel="Centre the map on my location"
+          className="absolute right-4 top-[-60px] size-11 items-center justify-center rounded-full bg-card"
+          style={shadows.floating}
+        >
+          <LocateFixed size={20} color={palette.ink} strokeWidth={1.8} />
+        </PressableScale>
+        <View className="h-1 w-9 self-center rounded-full bg-border-strong" />
+
+        <TripSteps current={isPickup ? 0 : 1} cod={isCod} />
+
+        <View className="flex-row items-center gap-3">
+          {isPickup ? (
+            <IconTile icon={Store} tone="primary" size={48} iconSize={22} />
+          ) : (
+            <View className="size-12 items-center justify-center rounded-input bg-info-tint">
+              <Text className="font-jakarta-bold text-label text-info-strong">{initialsOf(name)}</Text>
+            </View>
+          )}
+          <View className="flex-1 gap-0.5">
+            <Text className="font-jakarta-semibold text-heading text-foreground" numberOfLines={1}>
+              {name ?? (isPickup ? "Restaurant" : "Customer")}
+            </Text>
+            {houseNumber ? <Text className="font-jakarta-semibold text-label text-foreground">{houseNumber}</Text> : null}
+            {address ? (
+              <Text className="font-jakarta-medium text-caption text-ink-2" numberOfLines={2}>
+                {address}
+              </Text>
+            ) : null}
+            {landmark ? <Text className="font-jakarta-medium text-caption text-ink-2">Landmark: {landmark}</Text> : null}
+          </View>
           {phone ? (
-            <Pressable
+            <PressableScale
+              kind="round"
               onPress={handleCall}
               accessibilityRole="button"
               accessibilityLabel={`Call ${name ?? "customer"}`}
-              hitSlop={8}
-              className="size-12 items-center justify-center rounded-full border-[1.5px] border-border"
+              className="size-11 items-center justify-center rounded-full bg-secondary"
             >
-              <PhoneCall size={20} color="#1a1a1a" />
-            </Pressable>
+              <Phone size={20} color={palette.ink} strokeWidth={1.8} />
+            </PressableScale>
           ) : null}
         </View>
 
-        <View className="w-full flex-row items-center pt-1.5">
-          <View className="h-7 items-center justify-center rounded-full bg-primary-tint px-3">
-            <Text className="font-jakarta-semibold text-xs text-[#d9480f]">
-              ETA · {etaMin != null ? `${etaMin} min` : "—"}
-            </Text>
+        {note ? (
+          <View className="flex-row gap-2 rounded-tile bg-background px-3 py-[10px]">
+            <Info size={16} color={palette.ink2} strokeWidth={1.8} style={{ marginTop: 2 }} />
+            <Text className="flex-1 font-jakarta-medium text-caption text-ink-2">“{note}”</Text>
           </View>
-        </View>
-
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
-        {linkError && <Text className="text-center text-sm text-destructive">{linkError}</Text>}
-
-        {mapsUrl ? (
-          <Button variant="secondary" size="sm" onPress={handleOpenMaps}>
-            Open in Google Maps
-          </Button>
         ) : null}
 
-        <Button disabled={busy} onPress={handleArrive}>
-          {busy
-            ? "Please wait…"
-            : arriveLabel?.(order) ?? (isPickup ? "Reached restaurant" : "Reached customer")}
+        <View className="flex-row flex-wrap gap-2">
+          <Badge variant="warning" icon={<Clock size={14} color={palette.amberStrong} strokeWidth={1.8} />}>
+            {arrived ? "You're here" : etaMin != null ? `ETA ${etaMin} min` : "ETA —"}
+          </Badge>
+          {isPickup ? (
+            <>
+              {itemCount > 0 && (
+                <Badge
+                  variant={isVegOrder ? "success" : "muted"}
+                  icon={
+                    isVegOrder ? (
+                      <Leaf size={14} color={palette.greenStrong} strokeWidth={1.8} />
+                    ) : (
+                      <Package size={14} color={palette.ink2} strokeWidth={1.8} />
+                    )
+                  }
+                >
+                  {`${itemCount} item${itemCount === 1 ? "" : "s"}${isVegOrder ? " · Veg" : ""}`}
+                </Badge>
+              )}
+            </>
+          ) : (
+            <Badge
+              variant={isCod ? "primary" : "muted"}
+              icon={
+                isCod ? (
+                  <Banknote size={14} color={palette.orangePressed} strokeWidth={1.8} />
+                ) : (
+                  <Wallet size={14} color={palette.ink2} strokeWidth={1.8} />
+                )
+              }
+            >
+              {isCod ? `Cash ${order.codAmount != null ? formatCurrency(order.codAmount) : ""}`.trim() : "Prepaid"}
+            </Badge>
+          )}
+        </View>
+
+        {error && <FormMessage>{error}</FormMessage>}
+
+        <Button loading={busy} onPress={handleArrive}>
+          {arriveLabel?.(order) ?? (isPickup ? "Reached restaurant" : "Reached customer")}
         </Button>
       </View>
     </View>

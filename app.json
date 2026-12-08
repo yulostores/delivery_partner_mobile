@@ -30,7 +30,10 @@
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -65,6 +68,7 @@
         }
       ],
       "@maplibre/maplibre-react-native",
+      "./plugins/withCleartext",
       [
         "expo-notifications",
         {
@@ -77,6 +81,9 @@
         "projectId": "358c2405-5227-4b93-9490-11a7058900be"
       }
     },
-    "owner": "vescavias-team"
+    "owner": "vescavias-team",
+    "updates": {
+      "url": "https://u.expo.dev/358c2405-5227-4b93-9490-11a7058900be"
+    }
   }
 }

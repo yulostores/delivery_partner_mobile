@@ -1,47 +1,18 @@
+const { colors, radii, fontSize } = require("./src/theme/tokens");
+
+const px = (map) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, `${v}px`]));
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: ["./App.js", "./src/**/*.{js,jsx}"],
   presets: [require("nativewind/preset")],
   theme: {
     extend: {
-      colors: {
-        border: "hsl(var(--border))",
-        "border-strong": "hsl(var(--border-strong))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          hover: "hsl(var(--primary-hover))",
-          tint: "hsl(var(--primary-tint))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
-        },
-        success: {
-          DEFAULT: "hsl(var(--success))",
-          foreground: "hsl(var(--success-foreground))",
-          tint: "hsl(var(--success-tint))",
-        },
-        warning: {
-          DEFAULT: "hsl(var(--warning))",
-          foreground: "hsl(var(--warning-foreground))",
-          tint: "hsl(var(--warning-tint))",
-        },
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
-      },
+      // All colours, radii and type sizes come from src/theme/tokens.js, so classes and
+      // JS-side animation values share one source. Edit tokens.js, not this file.
+      colors,
+      borderRadius: px(radii),
+      fontSize,
       // Static per-weight Google Font files (not a variable font), so weight
       // is selected via fontFamily, not the fontWeight CSS property — see
       // src/components/ui/Text.jsx for how these get applied by default.

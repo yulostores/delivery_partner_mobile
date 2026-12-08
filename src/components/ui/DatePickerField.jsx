@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
 
 import { cn } from "@/lib/utils";
+import { palette } from "@/theme/tokens";
+import Sheet from "./Sheet";
 import Text from "./Text";
 
 // Custom-built rather than @react-native-community/datetimepicker: that module has no web
@@ -128,126 +130,137 @@ export default function DatePickerField({
 
   return (
     <>
+      {/* Looks like an Input (prototype `.inp`): calendar icon, value, chevron. */}
       <Pressable
         onPress={openPicker}
+        accessibilityRole="button"
+        accessibilityLabel={validValue ? `${placeholder}: ${formatDisplay(validValue)}` : placeholder}
         className={cn(
-          "h-12 w-full flex-row items-center justify-between rounded-2xl border border-border bg-white px-4",
+          "h-[52px] w-full flex-row items-center gap-[10px] rounded-input border border-border bg-card px-4",
+          open && "border-primary",
           className,
         )}
       >
-        <Text className={cn("text-[16px]", validValue ? "text-foreground" : "text-muted-foreground")}>
+        <Calendar size={20} color={palette.ink3} strokeWidth={1.8} />
+        <Text
+          className={cn("flex-1 font-jakarta-medium text-body", validValue ? "text-foreground" : "text-faint")}
+          numberOfLines={1}
+        >
           {validValue ? formatDisplay(validValue) : placeholder}
         </Text>
-        <Calendar size={18} color="#999999" />
+        <ChevronDown size={20} color={palette.ink3} strokeWidth={1.8} />
       </Pressable>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable
-          className="flex-1 items-center justify-center bg-black/30 px-6"
-          onPress={() => setOpen(false)}
-        >
-          {/* Swallow taps so they don't bubble to the backdrop Pressable behind it. */}
-          <Pressable className="w-full max-w-[340px] gap-4 rounded-[24px] bg-white p-5 shadow-lg shadow-black/20">
-            {mode === "days" ? (
-              <>
-                <View className="flex-row items-center justify-between">
-                  <Pressable
-                    onPress={() => changeMonth(-1)}
-                    className="size-9 items-center justify-center rounded-full bg-muted"
-                  >
-                    <ChevronLeft size={18} color="#333333" />
-                  </Pressable>
-                  <Pressable onPress={() => setMode("years")} className="rounded-full px-3 py-1.5">
-                    <Text className="font-jakarta-semibold text-[15px] text-foreground">
-                      {MONTH_LABELS[viewMonth]} {viewYear}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => changeMonth(1)}
-                    className="size-9 items-center justify-center rounded-full bg-muted"
-                  >
-                    <ChevronRight size={18} color="#333333" />
-                  </Pressable>
-                </View>
+      <Sheet open={open} onClose={() => setOpen(false)} accessibilityLabel={placeholder}>
+        <View className="gap-4">
+          {mode === "days" ? (
+            <>
+              <View className="flex-row items-center justify-between">
+                <Pressable
+                  onPress={() => changeMonth(-1)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Previous month"
+                  className="size-11 items-center justify-center rounded-full bg-secondary"
+                >
+                  <ChevronLeft size={20} color={palette.ink} strokeWidth={1.8} />
+                </Pressable>
+                <Pressable
+                  onPress={() => setMode("years")}
+                  accessibilityRole="button"
+                  accessibilityHint="Choose a year"
+                  className="flex-row items-center gap-1 rounded-full px-3 py-2"
+                >
+                  <Text className="font-jakarta-bold text-heading text-foreground">
+                    {MONTH_LABELS[viewMonth]} {viewYear}
+                  </Text>
+                  <ChevronDown size={16} color={palette.ink2} strokeWidth={1.8} />
+                </Pressable>
+                <Pressable
+                  onPress={() => changeMonth(1)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Next month"
+                  className="size-11 items-center justify-center rounded-full bg-secondary"
+                >
+                  <ChevronRight size={20} color={palette.ink} strokeWidth={1.8} />
+                </Pressable>
+              </View>
 
-                <View className="flex-row">
-                  {WEEKDAY_LABELS.map((label, i) => (
-                    <View key={i} className="w-[14.28%] items-center">
-                      <Text className="text-xs font-jakarta-medium text-muted-foreground">{label}</Text>
-                    </View>
-                  ))}
-                </View>
+              <View className="flex-row">
+                {WEEKDAY_LABELS.map((label, i) => (
+                  <View key={i} className="w-[14.28%] items-center">
+                    <Text className="font-jakarta-semibold text-caption text-ink-2">{label}</Text>
+                  </View>
+                ))}
+              </View>
 
-                <View className="flex-row flex-wrap">
-                  {cells.map((day, i) => {
-                    const cellDate = day ? new Date(viewYear, viewMonth, day) : null;
-                    const selected = isSameDay(cellDate, validValue);
-                    const disabled = !cellDate || isDisabled(cellDate);
-                    return (
-                      <View key={i} className="w-[14.28%] items-center py-1">
-                        {day && (
-                          <Pressable
-                            onPress={() => selectDay(day)}
-                            disabled={disabled}
-                            className={cn("size-9 items-center justify-center rounded-full", selected && "bg-primary")}
-                          >
-                            <Text
-                              className={cn(
-                                "text-sm",
-                                selected
-                                  ? "font-jakarta-semibold text-white"
-                                  : disabled
-                                    ? "text-border-strong"
-                                    : "text-foreground",
-                              )}
-                            >
-                              {day}
-                            </Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    );
-                  })}
-                </View>
-              </>
-            ) : (
-              <>
-                <Text className="text-center font-jakarta-semibold text-[15px] text-foreground">
-                  Select year
-                </Text>
-                <ScrollView className="max-h-[260px]" contentContainerClassName="gap-1">
-                  {years.map((year) => {
-                    const selected = year === viewYear;
-                    return (
-                      <Pressable
-                        key={year}
-                        onPress={() => {
-                          setViewYear(year);
-                          setMode("days");
-                        }}
-                        className={cn("items-center rounded-xl py-2.5", selected && "bg-primary-tint")}
-                      >
-                        <Text
-                          className={cn(
-                            "text-[15px]",
-                            selected ? "font-jakarta-semibold text-primary-hover" : "text-foreground",
-                          )}
+              <View className="flex-row flex-wrap">
+                {cells.map((day, i) => {
+                  const cellDate = day ? new Date(viewYear, viewMonth, day) : null;
+                  const selected = isSameDay(cellDate, validValue);
+                  const disabled = !cellDate || isDisabled(cellDate);
+                  return (
+                    <View key={i} className="w-[14.28%] items-center py-0.5">
+                      {day && (
+                        <Pressable
+                          onPress={() => selectDay(day)}
+                          disabled={disabled}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected, disabled }}
+                          accessibilityLabel={`${day} ${MONTH_LABELS[viewMonth]} ${viewYear}`}
+                          className={cn("size-11 items-center justify-center rounded-tile", selected && "bg-primary")}
                         >
-                          {year}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </>
-            )}
-
-            <Pressable onPress={() => setOpen(false)} className="items-center rounded-full py-2">
-              <Text className="font-jakarta-semibold text-sm text-muted-foreground">Cancel</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
+                          <Text
+                            className={cn(
+                              "text-label",
+                              selected
+                                ? "font-jakarta-bold text-white"
+                                : disabled
+                                  ? "text-border-strong"
+                                  : "font-jakarta-medium text-foreground",
+                            )}
+                          >
+                            {day}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </>
+          ) : (
+            <>
+              <Text className="text-center font-jakarta-bold text-heading text-foreground">Select year</Text>
+              <ScrollView className="max-h-[300px]" contentContainerClassName="gap-1">
+                {years.map((year) => {
+                  const selected = year === viewYear;
+                  return (
+                    <Pressable
+                      key={year}
+                      onPress={() => {
+                        setViewYear(year);
+                        setMode("days");
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      className={cn("h-11 items-center justify-center rounded-tile", selected && "bg-primary-tint")}
+                    >
+                      <Text
+                        className={cn(
+                          "text-body",
+                          selected ? "font-jakarta-bold text-primary-pressed" : "font-jakarta-medium text-foreground",
+                        )}
+                      >
+                        {year}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </>
+          )}
+        </View>
+      </Sheet>
     </>
   );
 }

@@ -15,11 +15,13 @@
 
 export const HERE_API_KEY = process.env.EXPO_PUBLIC_HERE_API_KEY ?? "";
 
+// lang=en: labels in English (the app is English only, client decision 2026-12-07); without it
+// HERE labels Indian cities in Hindi first.
 // HERE Raster Tile API v3 — plain {z}/{x}/{y} PNG tiles, so any generic map
 // renderer that supports a raster tile URL template can use them:
 // https://developer.here.com/documentation/raster-tile-api/api-reference.html
 function hereTileUrlTemplate() {
-  return `https://maps.hereapi.com/v3/base/mc/{z}/{x}/{y}/png8?style=explore.day&apiKey=${HERE_API_KEY}`;
+  return `https://maps.hereapi.com/v3/base/mc/{z}/{x}/{y}/png8?style=explore.day&lang=en&apiKey=${HERE_API_KEY}`;
 }
 
 // The minimal MapLibre style object a <Map mapStyle={...}> needs to render

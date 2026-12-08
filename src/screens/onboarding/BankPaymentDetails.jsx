@@ -1,57 +1,19 @@
 import { useEffect, useState, useRef } from "react";
-import { Pressable, ScrollView, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AtSign, Building2, Hash, Landmark, MapPin, User } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
+import Field, { FormMessage } from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
-import Screen from "@/components/ui/Screen";
+import SegmentedTabs from "@/components/ui/SegmentedTabs";
 import Text from "@/components/ui/Text";
-import AppBar from "@/components/partner/AppBar";
-import { cn } from "@/lib/utils";
+import { toast } from "@/components/ui/Toast";
+import OnboardingLayout, { PageTitle } from "@/components/partner/OnboardingLayout";
+import StepHeader from "@/components/partner/StepHeader";
 import client from "@/api/client";
 import { ACCOUNT_TYPES } from "@/mocks/fixtures";
 import { useOnboarding } from "@/context/OnboardingContext";
-
-function Field({ label, children }) {
-  return (
-    <View className="gap-1.5">
-      <Text className="text-xs font-jakarta-medium text-muted-foreground">{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function SegmentedControl({ options, value, onChange }) {
-  return (
-    <View className="h-11 w-full flex-row gap-1 rounded-full bg-[#f5f5f5] p-1">
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            onPress={() => onChange(option.value)}
-            className={cn(
-              "h-9 flex-1 items-center justify-center rounded-full",
-              selected && "bg-primary",
-            )}
-          >
-            <Text
-              className={cn(
-                "text-xs",
-                selected
-                  ? "font-jakarta-semibold text-white"
-                  : "font-jakarta-medium text-muted-foreground",
-              )}
-            >
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const UPI_RE = /^[\w.-]{2,}@[a-zA-Z]{2,}$/;
@@ -137,6 +99,7 @@ export default function BankPaymentDetails() {
         // handling — a re-review resubmit here would incorrectly bounce an already-approved
         // partner into OnboardingStatus's under-review screen.
         queryClient.invalidateQueries({ queryKey: ["partner", "profile"] });
+        toast("Changes saved");
         navigation.goBack();
         return;
       }
@@ -178,79 +141,61 @@ export default function BankPaymentDetails() {
   }
 
   return (
-    <Screen>
-      <AppBar title="Bank & payment details" onBack={fromProfile ? true : undefined} />
-
-      <ScrollView className="w-full px-6 pt-4" contentContainerClassName="gap-4 pb-6">
-        {/* See PersonalInformation.jsx's identical fix — fromProfile is a standalone edit, not
-            step 4 of an in-progress wizard. */}
-        {!fromProfile && (
-          <View className="gap-2">
-            <Text className="font-jakarta-semibold text-[13px] text-muted-foreground">
-              Step 4 of 4 · Bank &amp; payment
-            </Text>
-            <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-              <View className="h-full rounded-full bg-primary" style={{ width: "100%" }} />
-            </View>
-          </View>
-        )}
-
-        <Field label="Bank name">
-          <Input value={bankName} onChangeText={setBankName} className="rounded-2xl" />
-        </Field>
-
-        <Field label="Account holder name">
-          <Input value={accountHolderName} onChangeText={setAccountHolderName} className="rounded-2xl" />
-        </Field>
-
-        <Field label="Account number">
-          <Input
-            value={accountNumber}
-            onChangeText={setAccountNumber}
-            keyboardType="number-pad"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        <Field label="Account type">
-          <SegmentedControl options={ACCOUNT_TYPES} value={accountType} onChange={setAccountType} />
-        </Field>
-
-        <Field label="IFSC code">
-          <Input value={ifsc} onChangeText={setIfsc} autoCapitalize="characters" className="rounded-2xl" />
-        </Field>
-
-        <Field label="Branch name">
-          <Input value={branchName} onChangeText={setBranchName} className="rounded-2xl" />
-        </Field>
-
-        <Field label="UPI ID">
-          <Input
-            value={upiId}
-            onChangeText={setUpiId}
-            autoCapitalize="none"
-            className="rounded-2xl"
-          />
-        </Field>
-
-        {profileError && (
-          <Text className="text-center text-sm text-destructive" onPress={() => refetchProfile()}>
-            Couldn&rsquo;t load your current details — tap to retry before editing
-          </Text>
-        )}
-
-        <View className="w-full pt-2">
-          <Button disabled={submitting || profileError} onPress={handleSubmit}>
-            {submitting ? "Saving…" : fromProfile ? "Save changes" : "Finish setup"}
+    <OnboardingLayout
+      footer={
+        <>
+          {error ? <FormMessage>{error}</FormMessage> : null}
+          <Button disabled={profileError} loading={submitting} onPress={handleSubmit}>
+            {fromProfile ? "Save changes" : "Submit for verification"}
           </Button>
-        </View>
+        </>
+      }
+    >
+      {!fromProfile && <StepHeader step={4} total={4} label="Payouts" />}
+      <PageTitle
+        title={fromProfile ? "Bank details" : "Where should we pay you?"}
+        subtitle="Your earnings are paid out to this bank account."
+      />
 
-        {error && <Text className="text-center text-sm text-destructive">{error}</Text>}
+      {profileError && (
+        <FormMessage onPress={() => refetchProfile()}>
+          Couldn&rsquo;t load your current details. Tap to retry before editing.
+        </FormMessage>
+      )}
 
-        <Text className="text-center text-xs text-muted-foreground">
-          Your earnings are paid out to this bank account.
+      <Field label="Account holder name">
+        <Input icon={User} value={accountHolderName} onChangeText={setAccountHolderName} autoComplete="name" />
+      </Field>
+
+      <Field label="Bank name">
+        <Input icon={Landmark} value={bankName} onChangeText={setBankName} />
+      </Field>
+
+      <Field label="Account number">
+        <Input icon={Hash} value={accountNumber} onChangeText={setAccountNumber} keyboardType="number-pad" maxLength={20} />
+      </Field>
+
+      <Field label="Account type">
+        <SegmentedTabs options={ACCOUNT_TYPES} value={accountType} onChange={setAccountType} accessibilityLabel="Account type" />
+      </Field>
+
+      <Field label="IFSC code">
+        <Input icon={Building2} value={ifsc} onChangeText={setIfsc} autoCapitalize="characters" maxLength={11} placeholder="SBIN0001234" />
+      </Field>
+
+      <Field label="Branch name">
+        <Input icon={MapPin} value={branchName} onChangeText={setBranchName} />
+      </Field>
+
+      <Field label="UPI ID (optional)">
+        <Input icon={AtSign} value={upiId} onChangeText={setUpiId} autoCapitalize="none" placeholder="name@bank" />
+      </Field>
+
+      {!fromProfile && (
+        <Text className="font-jakarta-medium text-caption text-ink-2">
+          Submitting sends your application for review. You can still update details later from Profile.
         </Text>
-      </ScrollView>
-    </Screen>
+      )}
+    </OnboardingLayout>
   );
 }

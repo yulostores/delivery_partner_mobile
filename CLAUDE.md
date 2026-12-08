@@ -1,1 +1,2 @@
 @AGENTS.md
+@docs/UI-REDESIGN-RULES.md

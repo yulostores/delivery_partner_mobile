@@ -6,7 +6,6 @@ import { getCurrentRoute, navigate } from "@/navigation/navigationRef";
 // the dialer, must not throw them back to the map.
 const ORDER_FLOW_SCREENS = new Set([
   "OrdersIncoming",
-  "OrdersReject",
   "DeliveryPickup",
   "DeliveryVegCheckpoint",
   "DeliveryNavigate",
@@ -30,14 +29,20 @@ export async function resumeCurrentOrder() {
     const route = getCurrentRoute();
     if (ORDER_FLOW_SCREENS.has(route?.name) && String(shownOrderId(route)) === String(order.orderId)) return;
 
-    if (kind === "offer") {
-      navigate("OrdersIncoming", order);
-    } else {
-      // After pickup the rider belongs on the customer-facing leg, not back on pickup
-      // (order.assignmentStatus — see yulo_backend's buildOfferPayload).
-      navigate(order.assignmentStatus === "picked_up" ? "DeliveryNavigate" : "DeliveryPickup", { order });
-    }
+    openOrder(kind, order);
   } catch {
     // best-effort — see above
   }
 }
+
+/** Opens an offer (kind "offer") or an accepted order at its current leg (kind "assigned"). */
+export function openOrder(kind, order) {
+  if (kind === "offer") {
+    navigate("OrdersIncoming", order);
+  } else {
+    // After pickup the rider belongs on the customer-facing leg, not back on pickup
+    // (order.assignmentStatus — see yulo_backend's buildOfferPayload).
+    navigate(order.assignmentStatus === "picked_up" ? "DeliveryNavigate" : "DeliveryPickup", { order });
+  }
+}
+
