@@ -6,7 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AlertTriangle, Bell, ChevronRight, Leaf, LocateFixed, MapPinOff, Package, ShieldCheck, Truck, X } from "lucide-react-native";
+import { AlertTriangle, Bell, ChevronRight, FileWarning, Leaf, LocateFixed, MapPinOff, Package, ShieldCheck, Truck, Wallet, X } from "lucide-react-native";
 
 import Badge from "@/components/ui/Badge";
 import IconTile from "@/components/ui/IconTile";
@@ -17,9 +17,11 @@ import OnlineToggle from "@/components/partner/OnlineToggle";
 import CrewStrip from "@/screens/crew/CrewStrip";
 import client from "@/api/client";
 import { useUnreadCount } from "@/api/notifications";
+import { feeAmountLabel, feeDue, startFeeCheckout, useSecurityFee } from "@/api/securityFee";
+import { documentsToReplace, formatDeadline } from "@/lib/documentDeadline";
 import { connectPartnerSocket, disconnectPartnerSocket } from "@/lib/partnerSocket";
 import { startLocationPings, stopLocationPings } from "@/lib/locationPings";
-import { registerPushToken } from "@/lib/pushNotifications";
+import { onAccountChange, registerPushToken } from "@/lib/pushNotifications";
 import { openOrder, resumeCurrentOrder } from "@/lib/currentOrder";
 import { usePartnerConfig } from "@/lib/partnerConfig";
 import { formatClock, formatCurrency } from "@/lib/format";
@@ -288,6 +290,11 @@ export default function Home() {
     queryKey: ["partner", "profile"],
     queryFn: () => client.get("/partner/profile"),
   });
+  // The ₹1,000 food safety fee: unpaid riders can't go online. Re-read on focus, on return from
+  // the browser checkout (foreground) and when a "fee received" push arrives.
+  const approved = profileData?.partner?.verificationStatus === "approved";
+  const { data: fee, refetch: refetchFee } = useSecurityFee({ enabled: approved });
+  const [payingFee, setPayingFee] = useState(false);
 
   // An accepted order still in flight drives the trip bar and blocks going offline (QA fixes
   // #7 and #8). Same endpoint the Orders tab and resumeCurrentOrder() read.
@@ -303,7 +310,8 @@ export default function Home() {
     useCallback(() => {
       refetchProfile();
       refetchCurrent();
-    }, [refetchProfile, refetchCurrent]),
+      if (approved) refetchFee();
+    }, [refetchProfile, refetchCurrent, refetchFee, approved]),
   );
 
   // App backgrounding doesn't unmount this screen (no fresh mount-effect fires), so on return to
@@ -315,10 +323,23 @@ export default function Home() {
         fetchDutyStatus();
         refetchProfile();
         refetchCurrent();
+        if (approved) refetchFee();
       }
     });
     return () => subscription.remove();
-  }, [fetchDutyStatus, refetchProfile, refetchCurrent]);
+  }, [fetchDutyStatus, refetchProfile, refetchCurrent, refetchFee, approved]);
+
+  // A document rejected (or another account decision) while the app is open: the server may have
+  // taken the rider offline, so re-read the duty status and profile now.
+  useEffect(
+    () =>
+      onAccountChange(() => {
+        fetchDutyStatus();
+        refetchProfile();
+        refetchFee();
+      }),
+    [fetchDutyStatus, refetchProfile, refetchFee],
+  );
 
   async function handleToggleOnline(nextOnline) {
     if (isOnline === null || toggling || nextOnline === isOnline) return;
@@ -349,8 +370,14 @@ export default function Home() {
       // Deliberately not flipping isOnline before the request succeeds — the UI must reflect
       // the backend's actual state, not an optimistic guess that might get rejected. The knob
       // springs back on its own once `toggling` clears.
-      if (err.code === "NOT_VERIFIED") {
-        toast("Complete verification before going online.", "warn");
+      if (err.code === "SECURITY_FEE_UNPAID") {
+        toast(`Pay the ${feeAmountLabel(fee)} food safety fee to go online.`, "warn");
+        refetchFee();
+      } else if (err.code === "NOT_VERIFIED") {
+        toast(
+          pausedForDocuments ? "Upload your rejected document to go online again." : "Complete verification before going online.",
+          "warn",
+        );
       } else if (err.code === "PARTNER_BUSY") {
         toast("Finish your current order before going offline", "warn");
         refetchCurrent();
@@ -408,7 +435,26 @@ export default function Home() {
   // This is the way back into onboarding — the first step for a partner who hasn't sent their
   // details yet, otherwise the status screen (under review / rejected / approved → training).
   const verificationStatus = profileData?.partner?.verificationStatus;
-  const needsOnboarding = !online && Boolean(verificationStatus) && verificationStatus !== "approved";
+  // Taken offline for a missed re-upload deadline: the way back is uploading the document, not
+  // the onboarding status screen.
+  const pausedForDocuments = Boolean(profileData?.partner?.pausedForDocuments);
+  const needsOnboarding =
+    !online && Boolean(verificationStatus) && verificationStatus !== "approved" && !pausedForDocuments;
+  const toReplace = documentsToReplace(profileData?.partner?.documents);
+  const showFee = approved && feeDue(fee);
+
+  async function payFee() {
+    if (payingFee) return;
+    setPayingFee(true);
+    try {
+      await startFeeCheckout();
+    } catch (err) {
+      if (err.code === "ALREADY_PAID") refetchFee();
+      else toast(err.message || "Couldn’t open the payment page. Try again.", "warn");
+    } finally {
+      setPayingFee(false);
+    }
+  }
   // The banner's tap: the same prompts as "Go online". Once Android stops showing the prompt
   // (denied twice), the app's settings page is the only way left.
   async function turnOnLocation() {
@@ -504,6 +550,36 @@ export default function Home() {
             body="Orders go to riders near the restaurant. Tap to allow location."
             actionLabel="Turn on"
             onPress={turnOnLocation}
+          />
+        )}
+        {pausedForDocuments && (
+          <Banner
+            tone="destructive"
+            icon={FileWarning}
+            title="You’re offline until you upload your documents"
+            body={`Upload a new ${toReplace.map((d) => d.label).join(", ") || "document"} and you can go online again.`}
+            actionLabel="Upload"
+            onPress={() => navigation.navigate("ProfileDocuments")}
+          />
+        )}
+        {!pausedForDocuments && approved && toReplace.length > 0 && (
+          <Banner
+            tone="warning"
+            icon={FileWarning}
+            title={`${toReplace[0].label} rejected`}
+            body={`Upload a new one by ${formatDeadline(toReplace[0].reuploadBy)} to keep taking orders.`}
+            actionLabel="Upload"
+            onPress={() => navigation.navigate("ProfileDocuments")}
+          />
+        )}
+        {showFee && (
+          <Banner
+            tone="primary"
+            icon={Wallet}
+            title={`Pay the ${feeAmountLabel(fee)} food safety fee`}
+            body={payingFee ? "Opening the payment page…" : "You can go online once it’s paid. Tap to pay online."}
+            actionLabel="Pay"
+            onPress={payFee}
           />
         )}
         {needsOnboarding && (

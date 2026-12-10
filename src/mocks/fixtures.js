@@ -3,11 +3,14 @@
 // aren't real uploadable document types on the backend at all; vehicle_rc and
 // insurance_document were missing). fleetType is a real backend field now too (added once the
 // backend phase started, per this file's now-stale original comment).
+// The documents a rider uploads. Aadhaar, licence, RC and selfie must be verified to work;
+// insurance is optional.
 export const DOCUMENT_TYPES = [
   { type: "aadhar_card", label: "Aadhaar / Voter ID" },
   { type: "driving_license", label: "Driving licence" },
   { type: "vehicle_rc", label: "Vehicle RC" },
-  { type: "insurance_document", label: "Insurance document" },
+  // Optional (client, 2026-12-10): never needed to finish onboarding or to keep working.
+  { type: "insurance_document", label: "Insurance document", optional: true },
   { type: "profile_photo", label: "Selfie / live photo" },
 ];
 
