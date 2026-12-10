@@ -30,15 +30,31 @@ export function OnboardingProvider({ children }) {
   // from the real documents array — keeps that screen's existing rendering logic working
   // unchanged even though the underlying data source is now real.
   const documents = Object.fromEntries((data?.documents ?? []).map((d) => [d.type, "uploaded"]));
+  // The admin's verdict on each uploaded document: { [type]: { status, rejectionReason,
+  // reuploadBy } }, status "pending" | "verified" | "rejected"; reuploadBy is the deadline a
+  // working rider has to replace a rejected required document.
+  const documentReview = Object.fromEntries(
+    (data?.documents ?? []).map((d) => [
+      d.type,
+      { status: d.status ?? "pending", rejectionReason: d.rejectionReason ?? null, reuploadBy: d.reuploadBy ?? null },
+    ]),
+  );
   const verificationStatus = data?.verificationStatus ?? "pending_documents";
   const verificationNotes = data?.verificationNotes ?? null;
 
-  const uploadedCount = Object.keys(documents).length;
-  const nextDocType = DOCUMENT_TYPES.find((d) => documents[d.type] !== "uploaded")?.type ?? null;
+  // Progress counts the required documents only; insurance is optional.
+  const requiredTypes = DOCUMENT_TYPES.filter((d) => !d.optional);
+  const uploadedCount = requiredTypes.filter((d) => documents[d.type] === "uploaded").length;
+  const nextDocType = requiredTypes.find((d) => documents[d.type] !== "uploaded")?.type ?? null;
 
   // Called after a real document upload succeeds (DocumentCapture.jsx/SelfieCapture.jsx) so
   // `documents` reflects the just-uploaded file instead of a locally-set flag.
-  const refreshOnboardingStatus = () => queryClient.invalidateQueries({ queryKey: ONBOARDING_STATUS_KEY });
+  // The profile too: an upload can move the account back to review, and Profile > Documents
+  // reads each document's status from the profile.
+  const refreshOnboardingStatus = () => {
+    queryClient.invalidateQueries({ queryKey: ["partner", "profile"] });
+    return queryClient.invalidateQueries({ queryKey: ONBOARDING_STATUS_KEY });
+  };
 
   // Training is only reachable once approved, and the backend enforces that with its own 403
   // (training.controller.js's assertApprovedForTraining) — gating the fetch on verificationStatus
@@ -56,8 +72,9 @@ export function OnboardingProvider({ children }) {
     <OnboardingContext.Provider
       value={{
         documents,
+        documentReview,
         uploadedCount,
-        totalDocuments: DOCUMENT_TYPES.length,
+        totalDocuments: requiredTypes.length,
         nextDocType,
         verificationStatus,
         verificationNotes,

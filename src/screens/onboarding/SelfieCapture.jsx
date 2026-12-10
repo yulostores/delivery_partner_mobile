@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/Toast";
 import CaptureScreen from "@/components/partner/CaptureScreen";
 import PhotoCapture from "@/components/partner/PhotoCapture";
 import { useOnboarding } from "@/context/OnboardingContext";
-import { PHOTO_QUALITY, uploadDocumentAsset } from "@/screens/onboarding/DocumentCapture";
+import { PHOTO_QUALITY, uploadDocumentAsset, uploadedMessage } from "@/screens/onboarding/DocumentCapture";
 
 // Figma "22 – Selfie Capture" only calls for a single guideline row (vs. the
 // three shown on "21 – Document Capture") — see node 464:1547.
@@ -16,9 +16,9 @@ export default function SelfieCapture() {
   const { refreshOnboardingStatus } = useOnboarding();
 
   async function upload(asset) {
-    await uploadDocumentAsset("profile_photo", asset);
+    const result = await uploadDocumentAsset("profile_photo", asset);
     refreshOnboardingStatus();
-    toast("Selfie uploaded");
+    toast(uploadedMessage("Selfie", result));
     navigation.goBack();
   }
 

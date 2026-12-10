@@ -12,6 +12,7 @@ import OnboardingLayout, { PageTitle } from "@/components/partner/OnboardingLayo
 import ProgressBar from "@/components/partner/ProgressBar";
 import StepHeader from "@/components/partner/StepHeader";
 import { useOnboarding } from "@/context/OnboardingContext";
+import { deadlineLine } from "@/lib/documentDeadline";
 import { DOCUMENT_TYPES } from "@/mocks/fixtures";
 import { palette } from "@/theme/tokens";
 
@@ -22,7 +23,7 @@ const DOC_LOOK = {
   aadhar_card: { icon: IdCard, hint: "Photo of the front side" },
   driving_license: { icon: CreditCard, hint: "Photo of the front side" },
   vehicle_rc: { icon: FileText, hint: "Registration certificate" },
-  insurance_document: { icon: ShieldCheck, hint: "Policy page with your name" },
+  insurance_document: { icon: ShieldCheck, hint: "Optional · policy page with your name" },
   profile_photo: { icon: Camera, hint: "Live photo, face clearly visible" },
 };
 
@@ -34,6 +35,7 @@ export default function DocumentUploadHub() {
   const fromProfile = params?.fromProfile === true;
   const {
     documents,
+    documentReview,
     uploadedCount,
     totalDocuments,
     verificationStatus,
@@ -44,10 +46,13 @@ export default function DocumentUploadHub() {
   const allUploaded = uploadedCount === totalDocuments;
   const left = totalDocuments - uploadedCount;
 
+  // Each document's own review: verified, rejected (with the reason), or waiting for a check —
+  // "Uploaded" while the rider is still filling in onboarding, "Under review" after that.
   function statusFor(type) {
     if (documents[type] !== "uploaded") return "pending";
-    // The backend verifies the application as a whole; once approved, every document is.
-    return verificationStatus === "approved" ? "verified" : "uploaded";
+    const review = documentReview[type]?.status;
+    if (review === "verified" || review === "rejected") return review;
+    return verificationStatus === "pending_documents" ? "uploaded" : "review";
   }
 
   // Explicit destination, not goBack(): this screen can carry leftover history from an earlier
@@ -79,7 +84,7 @@ export default function DocumentUploadHub() {
       <Card className="gap-[10px]">
         <View className="flex-row items-center justify-between">
           <Text className="font-jakarta-semibold text-label text-foreground">
-            {allUploaded ? `All ${totalDocuments} documents added` : `${uploadedCount} of ${totalDocuments} added`}
+            {allUploaded ? `All ${totalDocuments} required documents added` : `${uploadedCount} of ${totalDocuments} required added`}
           </Text>
           <Badge
             className="self-center"
@@ -103,6 +108,7 @@ export default function DocumentUploadHub() {
             icon={DOC_LOOK[type]?.icon ?? FileText}
             selfie={type === "profile_photo"}
             status={statusFor(type)}
+            reason={[documentReview[type]?.rejectionReason, deadlineLine(documentReview[type]?.reuploadBy)].filter(Boolean).join(". ")}
             last={i === DOCUMENT_TYPES.length - 1}
             onPress={() =>
               navigation.navigate(type === "profile_photo" ? "SelfieCapture" : "OnboardingDocumentCapture", {

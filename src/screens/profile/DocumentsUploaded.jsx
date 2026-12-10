@@ -13,6 +13,7 @@ import AppBar from "@/components/partner/AppBar";
 import client from "@/api/client";
 import { cn } from "@/lib/utils";
 import { DOCUMENT_TYPES } from "@/mocks/fixtures";
+import { deadlineLine } from "@/lib/documentDeadline";
 import { goToTab } from "@/navigation/tabs";
 import { palette } from "@/theme/tokens";
 
@@ -24,6 +25,7 @@ const REVIEW = {
   pending: { variant: "warning", label: "Under review", tone: "warning", Icon: Clock },
   rejected: { variant: "destructive", label: "Rejected", tone: "destructive", Icon: X },
   missing: { variant: "muted", label: "Not uploaded", tone: "muted", Icon: null },
+  optional: { variant: "muted", label: "Optional", tone: "muted", Icon: null },
 };
 const chipColor = { success: palette.greenStrong, warning: palette.amberStrong, destructive: palette.redStrong };
 
@@ -31,7 +33,8 @@ export default function DocumentsUploaded() {
   const navigation = useNavigation();
   const { data } = useQuery({ queryKey: ["partner", "profile"], queryFn: () => client.get("/partner/profile") });
   const documents = data?.partner?.documents ?? [];
-  const statusOf = (type) => documents.find((d) => d.type === type)?.status ?? "missing";
+  const docOf = (type) => documents.find((d) => d.type === type);
+  const statusOf = (type) => docOf(type)?.status ?? "missing";
   const bankAdded = Boolean(data?.partner?.bankDetails?.accountNumber);
 
   // Passing `state` (not `screen`/`params`) starts the nested Onboarding stack clean at that one
@@ -48,16 +51,25 @@ export default function DocumentsUploaded() {
       <ScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" showsVerticalScrollIndicator={false}>
         <Card className="p-0">
           {DOCUMENT_TYPES.map((doc, i) => {
-            const look = REVIEW[statusOf(doc.type)] ?? REVIEW.pending;
+            const missingOptional = doc.optional && statusOf(doc.type) === "missing";
+            const look = missingOptional ? REVIEW.optional : REVIEW[statusOf(doc.type)] ?? REVIEW.pending;
+            // The admin's reason, under a rejected document.
+            const rejected = statusOf(doc.type) === "rejected";
+            const reason = rejected
+              ? [docOf(doc.type)?.rejectionReason, deadlineLine(docOf(doc.type)?.reuploadBy)].filter(Boolean).join(". ")
+              : null;
             return (
               <View
                 key={doc.type}
                 accessible
-                accessibilityLabel={`${doc.label}: ${look.label}`}
+                accessibilityLabel={`${doc.label}: ${look.label}${reason ? `. Reason: ${reason}` : ""}`}
                 className={cn("min-h-[60px] flex-row items-center gap-3 px-4 py-2", i > 0 && "border-t border-border")}
               >
                 <IconTile icon={FileText} tone={look.tone} size={36} />
-                <Text className="flex-1 font-jakarta-semibold text-label text-foreground">{doc.label}</Text>
+                <View className="flex-1 gap-0.5">
+                  <Text className="font-jakarta-semibold text-label text-foreground">{doc.label}</Text>
+                  {reason ? <Text className="font-jakarta-medium text-caption text-destructive-strong">{reason}</Text> : null}
+                </View>
                 <Badge className="self-center"
                   variant={look.variant}
                   icon={look.Icon ? <look.Icon size={14} color={chipColor[look.tone]} strokeWidth={2.4} /> : undefined}

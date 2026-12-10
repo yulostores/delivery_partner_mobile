@@ -47,6 +47,25 @@ const channels = () => [
 let _configured = false;
 
 /** Call once at startup (App.js). Safe to call again. */
+// Messages that change whether the rider may work (a document rejected, the account approved,
+// rejected or sent back). Home listens so its switch and banners follow the server straight away
+// instead of on the next resume.
+const ACCOUNT_CHANGE_TYPES = new Set([
+  "document_rejected",
+  "document_overdue",
+  "security_fee_paid",
+  "verification_approved",
+  "verification_rejected",
+  "verification_resubmission_required",
+]);
+const accountListeners = new Set();
+
+/** Calls `listener` when an account-changing message arrives while the app is open. Returns an unsubscribe. */
+export function onAccountChange(listener) {
+  accountListeners.add(listener);
+  return () => accountListeners.delete(listener);
+}
+
 export function configureNotifications() {
   if (_configured || !Notifications) return;
   _configured = true;
@@ -91,7 +110,9 @@ export function configureNotifications() {
   });
   // One arriving while the app is open: the bell's dot and the list update straight away.
   Notifications.addNotificationReceivedListener((n) => {
-    if (n?.request?.content?.data?.notificationId) refreshInbox();
+    const data = n?.request?.content?.data ?? {};
+    if (data.notificationId) refreshInbox();
+    if (ACCOUNT_CHANGE_TYPES.has(data.type)) accountListeners.forEach((listener) => listener());
   });
 }
 

@@ -40,8 +40,16 @@ export async function uploadDocumentAsset(docType, asset) {
 
   // Don't set Content-Type manually — axios/the runtime needs to generate its own multipart
   // boundary, and a hardcoded header without one breaks multer parsing on the backend.
-  await client.post("/partner/onboarding/documents", form);
+  return client.post("/partner/onboarding/documents", form);
 }
+
+// What to tell the rider after an upload: a rider taken offline for a missed deadline can work
+// again (`restored`); an application sent back returns to review (`backToReview`).
+export const uploadedMessage = (label, result) => {
+  if (result?.restored) return `${label} uploaded. You can go online again`;
+  if (result?.backToReview) return `${label} uploaded. Your documents are back under review`;
+  return `${label} uploaded`;
+};
 
 export default function DocumentCapture() {
   const navigation = useNavigation();
@@ -52,9 +60,9 @@ export default function DocumentCapture() {
   const label = DOCUMENT_TYPES.find((d) => d.type === docType)?.label ?? "Document";
 
   async function upload(asset) {
-    await uploadDocumentAsset(docType, asset);
+    const result = await uploadDocumentAsset(docType, asset);
     refreshOnboardingStatus();
-    toast(`${label} uploaded`);
+    toast(uploadedMessage(label, result));
     navigation.goBack();
   }
 
