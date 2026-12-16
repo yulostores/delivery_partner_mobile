@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import Animated from "react-native-reanimated";
 import { Check } from "lucide-react-native";
@@ -7,6 +7,7 @@ import { Check } from "lucide-react-native";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Screen from "@/components/ui/Screen";
+import { KeyboardAware, KeyboardScrollView } from "@/components/ui/KeyboardScroll";
 import Text from "@/components/ui/Text";
 import { Field, FormMessage } from "@/components/ui/Field";
 import AppBar from "@/components/partner/AppBar";
@@ -64,28 +65,30 @@ export default function ReportIssue() {
   return (
     <Screen edges={["top", "bottom"]}>
       <AppBar title="Report an issue" onBack />
-      <ScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Field label="Subject">
-          <Input value={subject} onChangeText={setSubject} placeholder="Briefly describe the issue" maxLength={120} />
-        </Field>
-        <Field label="Description">
-          <Input
-            value={description}
-            onChangeText={setDescription}
-            placeholder="What happened? Include any order IDs or screens involved."
-            multiline
-            numberOfLines={5}
-            className="h-32 items-start py-3"
-            style={{ textAlignVertical: "top" }}
-          />
-        </Field>
-        {error && <FormMessage>{error}</FormMessage>}
-      </ScrollView>
-      <View className="px-6 pb-4 pt-2">
-        <Button disabled={!ready} loading={submitting} onPress={handleSubmit}>
-          Submit
-        </Button>
-      </View>
+      <KeyboardAware>
+        <KeyboardScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" showsVerticalScrollIndicator={false}>
+          <Field label="Subject">
+            <Input value={subject} onChangeText={setSubject} placeholder="Briefly describe the issue" maxLength={120} />
+          </Field>
+          <Field label="Description">
+            <Input
+              value={description}
+              onChangeText={setDescription}
+              placeholder="What happened? Include any order IDs or screens involved."
+              multiline
+              numberOfLines={5}
+              className="h-32 items-start py-3"
+              style={{ textAlignVertical: "top" }}
+            />
+          </Field>
+          {error && <FormMessage>{error}</FormMessage>}
+        </KeyboardScrollView>
+        <View className="px-6 pb-4 pt-2">
+          <Button disabled={!ready} loading={submitting} onPress={handleSubmit}>
+            Submit
+          </Button>
+        </View>
+      </KeyboardAware>
     </Screen>
   );
 }

@@ -43,6 +43,7 @@ import Inbox from "@/screens/notifications/Inbox";
 import FleetChangeRequest from "@/screens/profile/FleetChangeRequest";
 import RequestSubmitted from "@/screens/profile/RequestSubmitted";
 import ReportIssue from "@/screens/profile/ReportIssue";
+import TermsConditions from "@/screens/profile/TermsConditions";
 import Crew from "@/screens/crew/Crew";
 
 const Stack = createNativeStackNavigator();
@@ -166,6 +167,8 @@ export default function RootNavigator() {
       <Stack.Screen name="ProfileFleetChange" component={FleetChangeRequest} />
       <Stack.Screen name="ProfileFleetChangeSubmitted" component={RequestSubmitted} />
       <Stack.Screen name="ProfileReportIssue" component={ReportIssue} />
+      {/* Also opened before sign-in, from the phone screen. */}
+      <Stack.Screen name="Terms" component={TermsConditions} />
       <Stack.Screen name="Crew" component={Crew} />
       <Stack.Screen name="Inbox" component={Inbox} />
       {STUBS.map(({ name, title, flow, showNav }) => (

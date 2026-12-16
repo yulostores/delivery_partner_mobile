@@ -13,6 +13,7 @@ import {
   Landmark,
   Leaf,
   LogOut,
+  ScrollText,
   Shield,
   Star,
   Truck,
@@ -204,6 +205,7 @@ export default function Profile() {
     ...(CREW_AVAILABLE ? [{ icon: Users, label: PRIZES_LIVE ? "Friends, Top 10 & Yulo rewards" : "Friends & Top 10", onPress: () => navigation.navigate("Crew") }] : []),
     { icon: HelpCircle, label: "Help & support", onPress: () => navigation.navigate("ProfileHelpSupport") },
     { icon: Bell, label: "Notification settings", onPress: () => navigation.navigate("ProfileNotifications") },
+    { icon: ScrollText, label: "Terms & conditions", onPress: () => navigation.navigate("Terms") },
     { icon: LogOut, label: "Log out", danger: true, onPress: () => setLogoutOpen(true) },
   ];
 

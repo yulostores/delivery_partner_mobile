@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Clock, Leaf, Truck } from "lucide-react-native";
@@ -9,6 +9,7 @@ import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
 import Screen from "@/components/ui/Screen";
+import { KeyboardAware, KeyboardScrollView } from "@/components/ui/KeyboardScroll";
 import Text from "@/components/ui/Text";
 import { FormMessage } from "@/components/ui/Field";
 import AppBar from "@/components/partner/AppBar";
@@ -97,47 +98,49 @@ export default function FleetChangeRequest() {
   return (
     <Screen edges={["top", "bottom"]}>
       <AppBar title="Change fleet" onBack />
-      <ScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Card className="flex-row items-center justify-between gap-2">
-          <View className="gap-1.5">
-            <Text className="font-jakarta-medium text-caption text-ink-2">Current</Text>
-            <FleetChip type={currentFleetType} />
-          </View>
-          <ArrowRight size={20} color={palette.ink3} strokeWidth={1.8} />
-          <View className="items-end gap-1.5">
-            <Text className="font-jakarta-medium text-caption text-ink-2">Requesting</Text>
-            <FleetChip type={currentFleetType ? requestedFleetType : null} />
-          </View>
-        </Card>
+      <KeyboardAware>
+        <KeyboardScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" showsVerticalScrollIndicator={false}>
+          <Card className="flex-row items-center justify-between gap-2">
+            <View className="gap-1.5">
+              <Text className="font-jakarta-medium text-caption text-ink-2">Current</Text>
+              <FleetChip type={currentFleetType} />
+            </View>
+            <ArrowRight size={20} color={palette.ink3} strokeWidth={1.8} />
+            <View className="items-end gap-1.5">
+              <Text className="font-jakarta-medium text-caption text-ink-2">Requesting</Text>
+              <FleetChip type={currentFleetType ? requestedFleetType : null} />
+            </View>
+          </Card>
 
-        <Text className="font-jakarta-semibold text-label text-ink-2">Why do you want to change?</Text>
-        <View className="gap-2" accessibilityRole="radiogroup">
-          {REASONS[requestedFleetType].map((reason) => (
-            <OptionCard key={reason} title={reason} selected={reason === selectedReason} onPress={() => setSelectedReason(reason)} />
-          ))}
+          <Text className="font-jakarta-semibold text-label text-ink-2">Why do you want to change?</Text>
+          <View className="gap-2" accessibilityRole="radiogroup">
+            {REASONS[requestedFleetType].map((reason) => (
+              <OptionCard key={reason} title={reason} selected={reason === selectedReason} onPress={() => setSelectedReason(reason)} />
+            ))}
+          </View>
+
+          <Input placeholder="Additional notes (optional)…" value={notes} onChangeText={setNotes} maxLength={300} />
+
+          {historyError ? (
+            <FormMessage onPress={() => refetchHistory()}>Couldn't load the response time — tap to retry</FormMessage>
+          ) : expectedResponseHours != null ? (
+            <View className="flex-row items-center gap-2 rounded-tile bg-success-tint px-3 py-[10px]">
+              <Clock size={16} color={palette.greenStrong} strokeWidth={1.8} />
+              <Text className="flex-1 font-jakarta-semibold text-caption text-success-strong">
+                Ops responds within {expectedResponseHours} hours
+              </Text>
+            </View>
+          ) : null}
+
+          {error && <FormMessage>{error}</FormMessage>}
+        </KeyboardScrollView>
+
+        <View className="px-6 pb-4 pt-2">
+          <Button disabled={!currentFleetType || !selectedReason} loading={submitting} onPress={handleSubmit}>
+            Submit request
+          </Button>
         </View>
-
-        <Input placeholder="Additional notes (optional)…" value={notes} onChangeText={setNotes} maxLength={300} />
-
-        {historyError ? (
-          <FormMessage onPress={() => refetchHistory()}>Couldn't load the response time — tap to retry</FormMessage>
-        ) : expectedResponseHours != null ? (
-          <View className="flex-row items-center gap-2 rounded-tile bg-success-tint px-3 py-[10px]">
-            <Clock size={16} color={palette.greenStrong} strokeWidth={1.8} />
-            <Text className="flex-1 font-jakarta-semibold text-caption text-success-strong">
-              Ops responds within {expectedResponseHours} hours
-            </Text>
-          </View>
-        ) : null}
-
-        {error && <FormMessage>{error}</FormMessage>}
-      </ScrollView>
-
-      <View className="px-6 pb-4 pt-2">
-        <Button disabled={!currentFleetType || !selectedReason} loading={submitting} onPress={handleSubmit}>
-          Submit request
-        </Button>
-      </View>
+      </KeyboardAware>
     </Screen>
   );
 }

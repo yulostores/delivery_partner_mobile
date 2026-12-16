@@ -14,12 +14,14 @@ import { palette } from "@/theme/tokens";
 //   <OnlineToggle online={isOnline} busy={toggling} onChange={(next) => …} />
 //
 // - 64 px pill: ink with a sheen sweeping across while offline, green once online.
-// - Drag the knob past 60% of the track to go online, back under 40% to go offline; a tap
-//   anywhere on the track flips it too. A drag that stops short springs back.
+// - Only a swipe changes it (client, 2026-12-16): drag the knob past 60% of the track to go
+//   online, back under 40% to go offline. A tap does nothing, so a stray touch never flips it;
+//   a drag that stops short springs back.
 // - The knob only stays where the rider left it while `busy`: once the request settles it
 //   snaps to whatever `online` says, so a refused toggle (not verified, mid-trip) springs back.
 // - `online === null` (status not loaded yet) shows the switch disabled.
-// - Screen readers get a switch with its checked state; double-tap flips it.
+// - Screen readers get a switch with its checked state; their double-tap action flips it (a
+//   TalkBack user can't drag the knob).
 
 const KNOB = 52;
 const INSET = 6;
@@ -68,12 +70,6 @@ export default function OnlineToggle({ online, busy = false, onChange }) {
       else x.value = withTiming(wasOn ? max.value : 0, knobTiming);
     });
 
-  const tap = Gesture.Tap()
-    .enabled(!disabled)
-    .onEnd(() => {
-      scheduleOnRN(request, !on);
-    });
-
   const knobStyle = useAnimatedStyle(() => {
     const p = max.value > 0 ? x.value / max.value : 0;
     return {
@@ -101,7 +97,7 @@ export default function OnlineToggle({ online, busy = false, onChange }) {
           : "Swipe to go online";
 
   return (
-    <GestureDetector gesture={Gesture.Race(pan, tap)}>
+    <GestureDetector gesture={pan}>
       <AnimatedView
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         accessible

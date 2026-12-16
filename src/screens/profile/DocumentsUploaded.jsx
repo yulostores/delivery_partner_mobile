@@ -14,6 +14,7 @@ import client from "@/api/client";
 import { cn } from "@/lib/utils";
 import { DOCUMENT_TYPES } from "@/mocks/fixtures";
 import { deadlineLine } from "@/lib/documentDeadline";
+import { requiredDocumentSet } from "@/lib/documentRequirements";
 import { goToTab } from "@/navigation/tabs";
 import { palette } from "@/theme/tokens";
 
@@ -35,6 +36,8 @@ export default function DocumentsUploaded() {
   const documents = data?.partner?.documents ?? [];
   const docOf = (type) => documents.find((d) => d.type === type);
   const statusOf = (type) => docOf(type)?.status ?? "missing";
+  // This rider's required documents (default Aadhaar + selfie, or the admin's choice).
+  const required = requiredDocumentSet(data?.requiredDocuments);
   const bankAdded = Boolean(data?.partner?.bankDetails?.accountNumber);
 
   // Passing `state` (not `screen`/`params`) starts the nested Onboarding stack clean at that one
@@ -51,7 +54,7 @@ export default function DocumentsUploaded() {
       <ScrollView contentContainerClassName="gap-4 px-6 pb-6 pt-2" showsVerticalScrollIndicator={false}>
         <Card className="p-0">
           {DOCUMENT_TYPES.map((doc, i) => {
-            const missingOptional = doc.optional && statusOf(doc.type) === "missing";
+            const missingOptional = !required.has(doc.type) && statusOf(doc.type) === "missing";
             const look = missingOptional ? REVIEW.optional : REVIEW[statusOf(doc.type)] ?? REVIEW.pending;
             // The admin's reason, under a rejected document.
             const rejected = statusOf(doc.type) === "rejected";
