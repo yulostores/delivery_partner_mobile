@@ -1,8 +1,9 @@
-import { forwardRef, useState } from "react";
+import { forwardRef, useRef, useState } from "react";
 import { Platform, TextInput, View } from "react-native";
 
 import { cn } from "@/lib/utils";
 import { palette, shadows } from "@/theme/tokens";
+import { useKeyboardScroll } from "./KeyboardScroll";
 
 // Text input (prototype `.inp`; rules §2): 52 tall, radius 14, white, 1 px border. Focus turns the
 // border orange with a 4 px orange ring; `invalid` turns it red.
@@ -20,9 +21,13 @@ const Input = forwardRef(function Input(
   ref,
 ) {
   const [focused, setFocused] = useState(false);
+  const boxRef = useRef(null);
+  // Inside a <KeyboardScrollView>, the field scrolls itself above the keyboard when focused.
+  const keyboardScroll = useKeyboardScroll();
 
   return (
     <View
+      ref={boxRef}
       className={cn(
         "h-[52px] w-full flex-row items-center gap-[10px] rounded-input border bg-card px-4",
         invalid ? "border-destructive" : focused ? "border-primary" : "border-border",
@@ -45,10 +50,12 @@ const Input = forwardRef(function Input(
         style={[webNoOutline, style]}
         onFocus={(e) => {
           setFocused(true);
+          keyboardScroll?.onFocus(boxRef.current);
           onFocus?.(e);
         }}
         onBlur={(e) => {
           setFocused(false);
+          keyboardScroll?.onBlur(boxRef.current);
           onBlur?.(e);
         }}
         {...props}

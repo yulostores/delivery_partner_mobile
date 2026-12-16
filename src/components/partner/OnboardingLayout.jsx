@@ -1,7 +1,8 @@
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { View } from "react-native";
 
 import { cn } from "@/lib/utils";
 import Screen from "@/components/ui/Screen";
+import { KeyboardAware, KeyboardScrollView } from "@/components/ui/KeyboardScroll";
 import Text from "@/components/ui/Text";
 import BackButton from "./BackButton";
 
@@ -19,7 +20,7 @@ import BackButton from "./BackButton";
 // onBack: true (default) = go back one screen, a function = custom, false = no back button.
 
 export default function OnboardingLayout({ onBack = true, footer, bottom, children, contentClassName, scroll = true }) {
-  const Body = scroll ? ScrollView : View;
+  const Body = scroll ? KeyboardScrollView : View;
   const bodyProps = scroll
     ? {
         className: "flex-1",
@@ -31,14 +32,14 @@ export default function OnboardingLayout({ onBack = true, footer, bottom, childr
 
   return (
     <Screen edges={bottom ? ["top"] : ["top", "bottom"]}>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAware>
         <View className="h-14 justify-center px-6">
           {onBack ? <BackButton onPress={typeof onBack === "function" ? onBack : undefined} /> : null}
         </View>
         <Body {...bodyProps}>{children}</Body>
         {footer ? <View className="gap-3 px-6 pb-4 pt-3">{footer}</View> : null}
         {bottom}
-      </KeyboardAvoidingView>
+      </KeyboardAware>
     </Screen>
   );
 }

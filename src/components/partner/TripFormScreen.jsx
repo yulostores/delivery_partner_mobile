@@ -1,6 +1,7 @@
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { View } from "react-native";
 
 import Screen from "@/components/ui/Screen";
+import { KeyboardAware, KeyboardScrollView } from "@/components/ui/KeyboardScroll";
 import Text from "@/components/ui/Text";
 import { PressableScale } from "@/motion";
 import BackButton from "./BackButton";
@@ -15,12 +16,11 @@ import TripSteps from "./TripSteps";
 export default function TripFormScreen({ title, subtitle, step, cod, help, helpAction, footer, children }) {
   return (
     <Screen edges={["top", "bottom"]}>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAware>
         <View className="h-14 flex-row items-center px-6">
           <BackButton />
         </View>
-        <ScrollView
-          className="flex-1"
+        <KeyboardScrollView
           contentContainerClassName="gap-[14px] px-6 pb-6 pt-1"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -33,7 +33,7 @@ export default function TripFormScreen({ title, subtitle, step, cod, help, helpA
           </View>
           <TripSteps current={step} cod={cod} />
           {children}
-        </ScrollView>
+        </KeyboardScrollView>
 
         <View className="gap-2 px-6 pb-4 pt-2">
           {help ? (
@@ -55,7 +55,7 @@ export default function TripFormScreen({ title, subtitle, step, cod, help, helpA
           ) : null}
           {footer}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAware>
     </Screen>
   );
 }
