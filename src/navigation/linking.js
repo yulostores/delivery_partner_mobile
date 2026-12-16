@@ -58,6 +58,7 @@ export const linking = {
       ProfileFleetChange: "profile/fleet-change",
       ProfileFleetChangeSubmitted: "profile/fleet-change/submitted",
       ProfileReportIssue: "profile/support/report-issue",
+      Terms: "terms",
       EdgeFleetDecision: "edge/fleet-decision",
       EdgeVegViolation: "edge/veg-violation",
     },

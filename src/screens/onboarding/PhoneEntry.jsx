@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,6 +8,7 @@ import { Bike, Clock, Shield, Wallet } from "lucide-react-native";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Screen from "@/components/ui/Screen";
+import { KeyboardAware, KeyboardScrollView } from "@/components/ui/KeyboardScroll";
 import Text from "@/components/ui/Text";
 import { FormMessage } from "@/components/ui/Field";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
@@ -53,8 +54,8 @@ export default function PhoneEntry() {
 
   return (
     <Screen edges={["bottom"]} statusBarStyle="light">
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView className="flex-1" contentContainerClassName="pb-6" keyboardShouldPersistTaps="handled" bounces={false}>
+      <KeyboardAware>
+        <KeyboardScrollView contentContainerClassName="pb-6" bounces={false}>
           {/* Hero */}
           <View
             className="overflow-hidden rounded-b-[32px] bg-primary px-6 pb-8"
@@ -140,17 +141,24 @@ export default function PhoneEntry() {
               </View>
             )}
           </View>
-        </ScrollView>
+        </KeyboardScrollView>
 
         <View className="gap-4 px-6 pb-4 pt-3">
           <Button disabled={!isValid} loading={submitting} onPress={handleSubmit}>
             Get OTP
           </Button>
           <Text className="text-center font-jakarta-medium text-caption text-ink-2">
-            By continuing you agree to our Terms &amp; Privacy Policy
+            By continuing you agree to our{" "}
+            <Text
+              className="font-jakarta-bold text-caption text-primary-pressed underline"
+              accessibilityRole="link"
+              onPress={() => navigation.navigate("Terms")}
+            >
+              Terms &amp; Conditions
+            </Text>
           </Text>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAware>
     </Screen>
   );
 }
