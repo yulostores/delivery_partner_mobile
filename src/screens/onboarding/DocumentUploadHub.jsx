@@ -23,7 +23,7 @@ const DOC_LOOK = {
   aadhar_card: { icon: IdCard, hint: "Photo of the front side" },
   driving_license: { icon: CreditCard, hint: "Photo of the front side" },
   vehicle_rc: { icon: FileText, hint: "Registration certificate" },
-  insurance_document: { icon: ShieldCheck, hint: "Optional · policy page with your name" },
+  insurance_document: { icon: ShieldCheck, hint: "Policy page with your name" },
   profile_photo: { icon: Camera, hint: "Live photo, face clearly visible" },
 };
 
@@ -38,12 +38,14 @@ export default function DocumentUploadHub() {
     documentReview,
     uploadedCount,
     totalDocuments,
+    isDocumentRequired,
     verificationStatus,
     onboardingStatusError,
     refreshOnboardingStatus,
   } = useOnboarding();
 
-  const allUploaded = uploadedCount === totalDocuments;
+  // totalDocuments is never 0 in practice, but an admin could make every document optional.
+  const allUploaded = uploadedCount >= totalDocuments;
   const left = totalDocuments - uploadedCount;
 
   // Each document's own review: verified, rejected (with the reason), or waiting for a check —
@@ -84,7 +86,11 @@ export default function DocumentUploadHub() {
       <Card className="gap-[10px]">
         <View className="flex-row items-center justify-between">
           <Text className="font-jakarta-semibold text-label text-foreground">
-            {allUploaded ? `All ${totalDocuments} required documents added` : `${uploadedCount} of ${totalDocuments} required added`}
+            {allUploaded
+              ? totalDocuments === 1
+                ? "Required document added"
+                : `All ${totalDocuments} required documents added`
+              : `${uploadedCount} of ${totalDocuments} required added`}
           </Text>
           <Badge
             className="self-center"
@@ -94,7 +100,7 @@ export default function DocumentUploadHub() {
         </View>
         <ProgressBar
           tone="success"
-          value={(uploadedCount / totalDocuments) * 100}
+          value={totalDocuments ? (uploadedCount / totalDocuments) * 100 : 100}
           accessibilityLabel="Documents added"
         />
       </Card>
@@ -104,7 +110,7 @@ export default function DocumentUploadHub() {
           <DocumentRow
             key={type}
             label={label}
-            hint={DOC_LOOK[type]?.hint}
+            hint={isDocumentRequired(type) ? DOC_LOOK[type]?.hint : `Optional · ${DOC_LOOK[type]?.hint ?? ""}`}
             icon={DOC_LOOK[type]?.icon ?? FileText}
             selfie={type === "profile_photo"}
             status={statusFor(type)}

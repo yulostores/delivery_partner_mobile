@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import client from "@/api/client";
 import { DOCUMENT_TYPES } from "@/mocks/fixtures";
+import { requiredDocumentSet } from "@/lib/documentRequirements";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
 
 const OnboardingContext = createContext(null);
@@ -42,8 +43,11 @@ export function OnboardingProvider({ children }) {
   const verificationStatus = data?.verificationStatus ?? "pending_documents";
   const verificationNotes = data?.verificationNotes ?? null;
 
-  // Progress counts the required documents only; insurance is optional.
-  const requiredTypes = DOCUMENT_TYPES.filter((d) => !d.optional);
+  // Progress counts this rider's required documents only (default Aadhaar + selfie; the admin can
+  // change it per rider). Optional ones can still be uploaded but never hold the rider up.
+  const required = requiredDocumentSet(data?.requiredDocuments);
+  const isDocumentRequired = (type) => required.has(type);
+  const requiredTypes = DOCUMENT_TYPES.filter((d) => required.has(d.type));
   const uploadedCount = requiredTypes.filter((d) => documents[d.type] === "uploaded").length;
   const nextDocType = requiredTypes.find((d) => documents[d.type] !== "uploaded")?.type ?? null;
 
@@ -75,6 +79,7 @@ export function OnboardingProvider({ children }) {
         documentReview,
         uploadedCount,
         totalDocuments: requiredTypes.length,
+        isDocumentRequired,
         nextDocType,
         verificationStatus,
         verificationNotes,

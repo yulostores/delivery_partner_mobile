@@ -9,8 +9,8 @@ export const DOCUMENT_TYPES = [
   { type: "aadhar_card", label: "Aadhaar / Voter ID" },
   { type: "driving_license", label: "Driving licence" },
   { type: "vehicle_rc", label: "Vehicle RC" },
-  // Optional (client, 2026-12-10): never needed to finish onboarding or to keep working.
-  { type: "insurance_document", label: "Insurance document", optional: true },
+  // Required or optional per rider: see src/lib/documentRequirements.js.
+  { type: "insurance_document", label: "Insurance document" },
   { type: "profile_photo", label: "Selfie / live photo" },
 ];
 
