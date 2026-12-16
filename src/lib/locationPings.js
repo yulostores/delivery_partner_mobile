@@ -180,6 +180,21 @@ async function startOnce({ ask = false } = {}) {
   }
 }
 
+// Some Android phones (seen on a MediaTek device) open the system location prompt and close it
+// again within ~100 ms, before the rider can see it, reporting "denied" while it can still ask.
+// No person answers that fast, so a "denied" in under a second is treated as the prompt never
+// having been shown, and it is asked once more.
+const UNSEEN_PROMPT_MS = 1000;
+async function requestForegroundOnce() {
+  const askedAt = Date.now();
+  const first = await Location.requestForegroundPermissionsAsync();
+  if (first.status === "granted" || !first.canAskAgain || Date.now() - askedAt > UNSEEN_PROMPT_MS) {
+    return first;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  return Location.requestForegroundPermissionsAsync();
+}
+
 // `ask` shows the permission prompts — only when the rider has just tapped "Go online". Every
 // other caller (launch, return to the foreground) only checks. Asking on return to the
 // foreground was a loop: the prompt (or Android's "Allow all the time" settings page) sends the
@@ -187,7 +202,7 @@ async function startOnce({ ask = false } = {}) {
 // status bar flickered until Android stopped showing the prompt.
 async function start(ask) {
   const foreground = ask
-    ? await Location.requestForegroundPermissionsAsync()
+    ? await requestForegroundOnce()
     : await Location.getForegroundPermissionsAsync();
   if (foreground.status !== "granted") return;
 

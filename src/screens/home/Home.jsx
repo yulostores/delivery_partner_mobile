@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Linking, Pressable, StyleSheet, View } from "react-native";
+import { AppState, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
@@ -13,6 +13,7 @@ import IconTile from "@/components/ui/IconTile";
 import Text from "@/components/ui/Text";
 import { toast } from "@/components/ui/Toast";
 import DeliveryMap from "@/components/delivery/DeliveryMap";
+import LocationDisclosure from "@/components/partner/LocationDisclosure";
 import OnlineToggle from "@/components/partner/OnlineToggle";
 import CrewStrip from "@/screens/crew/CrewStrip";
 import client from "@/api/client";
@@ -213,6 +214,11 @@ export default function Home() {
   // turned it off): nothing would ever ask, since only the "Go online" tap prompts, so the
   // dispatcher would never see this rider. Checked on every duty-status read, shown as a banner.
   const [locationOff, setLocationOff] = useState(false);
+  // Prominent disclosure (see LocationDisclosure.jsx): Android's location prompts only follow a
+  // "Continue" on it. The ref holds what to run for each answer.
+  const [disclosureOpen, setDisclosureOpen] = useState(false);
+  const disclosureAnswer = useRef(null);
+  const disclosureChoice = useRef(null);
   useEffect(() => {
     if (params?.notice) setNotice(params.notice);
   }, [params?.notice, params?.noticeAt]);
@@ -358,7 +364,17 @@ export default function Home() {
         // The rider just tapped "Go online": the one moment to ask for location and
         // notification permission.
         // One after the other: Android shows one permission prompt at a time.
-        startLocationPings({ ask: true }).finally(() => registerPushToken({ ask: true }));
+        withLocationDisclosure(
+          () => startLocationPings({ ask: true }).finally(() => registerPushToken({ ask: true })),
+          () => {
+            // Declined: no prompts. Tracking still starts if location was allowed before.
+            startLocationPings();
+            registerPushToken({ ask: true });
+            Location.getForegroundPermissionsAsync()
+              .then(({ status }) => setLocationOff(status !== "granted"))
+              .catch(() => {});
+          },
+        );
         toast("You're online. Orders will come to you.");
       } else {
         stopClock();
@@ -455,9 +471,47 @@ export default function Home() {
       setPayingFee(false);
     }
   }
+  // Opens the disclosure only when location isn't already allowed all the time (on web there is
+  // no background access, so the browser's own permission is the whole story).
+  async function withLocationDisclosure(onContinue, onDecline) {
+    let allowed = false;
+    try {
+      const fg = await Location.getForegroundPermissionsAsync();
+      allowed =
+        fg.status === "granted" &&
+        (Platform.OS === "web" || (await Location.getBackgroundPermissionsAsync()).status === "granted");
+    } catch {
+      // Unknown: show the disclosure, the prompts sort out the rest.
+    }
+    if (allowed) {
+      onContinue();
+      return;
+    }
+    disclosureAnswer.current = { onContinue, onDecline };
+    setDisclosureOpen(true);
+  }
+  // The answer runs from the sheet's onClosed: Android cancels a permission request made while
+  // the sheet's Modal is still on screen, without ever showing it.
+  function answerDisclosure(accepted) {
+    disclosureChoice.current = accepted;
+    setDisclosureOpen(false);
+  }
+  function disclosureClosed() {
+    const answer = disclosureAnswer.current;
+    const accepted = disclosureChoice.current;
+    disclosureAnswer.current = null;
+    disclosureChoice.current = null;
+    if (!answer) return;
+    // One more frame or two for the Modal's window to detach.
+    setTimeout(accepted ? answer.onContinue : answer.onDecline, 150);
+  }
+
   // The banner's tap: the same prompts as "Go online". Once Android stops showing the prompt
   // (denied twice), the app's settings page is the only way left.
-  async function turnOnLocation() {
+  function turnOnLocation() {
+    withLocationDisclosure(askForLocation, () => {});
+  }
+  async function askForLocation() {
     try {
       const fg = await Location.requestForegroundPermissionsAsync();
       if (fg.status === "granted") {
@@ -666,6 +720,13 @@ export default function Home() {
 
         <OnlineToggle online={isOnline} busy={toggling} onChange={handleToggleOnline} />
       </View>
+
+      <LocationDisclosure
+        open={disclosureOpen}
+        onContinue={() => answerDisclosure(true)}
+        onDecline={() => answerDisclosure(false)}
+        onClosed={disclosureClosed}
+      />
     </View>
   );
 }
