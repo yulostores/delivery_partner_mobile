@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
@@ -22,6 +22,9 @@ import { ToastHost } from "./Toast";
 // - `locked` (the order offer): no handle, and scrim, drag and back do nothing; the sheet's own
 //   buttons are the only way out. Pass `onBack` to handle hardware back yourself anyway.
 // - Under reduced motion the slide becomes a 150 ms fade.
+// - `onClosed` runs once the close animation has finished and the sheet is gone. Anything that
+//   opens a system dialog (e.g. a permission prompt) must wait for it: Android cancels a
+//   permission request made while the sheet's Modal is still on screen.
 //
 // It renders in a Modal so it sits above the tab bar and everything else on screen, and so the
 // toast shown while it is open appears above it (it hosts its own ToastHost; see Toast.jsx).
@@ -31,6 +34,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export default function Sheet({
   open,
   onClose,
+  onClosed,
   locked = false,
   onBack,
   children,
@@ -44,6 +48,12 @@ export default function Sheet({
 
   // Mounted while open and while the close animation runs.
   const [mounted, setMounted] = useState(open);
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  const finishClose = () => {
+    setMounted(false);
+    onClosedRef.current?.();
+  };
   const progress = useSharedValue(0); // 0 = off screen, 1 = open
   const dragY = useSharedValue(0);
   const sheetHeight = useSharedValue(windowHeight);
@@ -56,7 +66,7 @@ export default function Sheet({
     } else if (mounted) {
       progress.value = animateTo(0, "sheet", (finished) => {
         "worklet";
-        if (finished) scheduleOnRN(setMounted, false);
+        if (finished) scheduleOnRN(finishClose);
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -46,6 +46,12 @@
         "EXPO_PUBLIC_HERE_API_KEY": "uYU2vTpGJ9NGqqop38f6bldw6cB_9VI51gxdAJhPJfc"
       },
       "channel": "production"
+    },
+    "production-apk": {
+      "extends": "production",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {
