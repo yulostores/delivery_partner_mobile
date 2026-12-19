@@ -127,7 +127,14 @@ export default function Button({
       style={[shadow, style]}
       {...props}
     >
-      <View className="flex-row items-center justify-center gap-2" style={{ opacity: loading ? 0 : 1 }}>
+      {/* collapsable={false}: at opacity 1 Android would otherwise drop this wrapper and recreate it at
+          opacity 0, moving the label between parents each time `loading` flips. Doing that while a
+          new screen mounts crashed the app to a blank screen (seen on device 2026-12-19). */}
+      <View
+        collapsable={false}
+        className="flex-row items-center justify-center gap-2"
+        style={{ opacity: loading ? 0 : 1 }}
+      >
         {isValidElement(children) ? (
           children
         ) : (
