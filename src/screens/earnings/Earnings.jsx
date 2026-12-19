@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import Animated from "react-native-reanimated";
 import { Directions, Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Banknote, CalendarDays, ChevronRight, Landmark, TrendingUp } from "lucide-react-native";
@@ -18,29 +18,29 @@ import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { usePartnerConfig } from "@/lib/partnerConfig";
 import {
+  addMonths,
   bestBar,
-  coveredFrom,
   dayBars,
+  dayKey,
   dayLabel,
-  deliveriesOn,
+  monthKey,
   monthLabel,
+  monthPeriod,
   sameDay,
   shortDate,
   slotBars,
-  totalsOf,
 } from "@/lib/earningsView";
 import { CountUp, enter, PressableScale } from "@/motion";
 import { palette, shadows } from "@/theme/tokens";
 
 // Earnings (prototype `#s-earnings`; spec Flow 4 "Earnings views"). Today / This week / This
-// month in segmented tabs (or swipe the hero), or a single day picked from the calendar sheet.
+// month in segmented tabs (or swipe the hero), or a day or past month picked from the calendar.
 // Every view has the same parts in the same order: orange hero (amount, chips, cash strip),
 // a chart, the breakdown with its payout line, then the deliveries that make it up.
 //
 // Every figure is the server's (GET /partner/earnings — the sum of each delivery's breakdown,
-// frozen when the rider accepted it). Period totals come straight from it. The charts and a
-// picked day are grouped here from the same delivery lines (src/lib/earningsView.js), because
-// the server has no per-day or per-hour endpoint.
+// frozen when the rider accepted it), for a period, any day (`date=`) or any month (`month=`).
+// Only the time-of-day chart is grouped here (src/lib/earningsView.js).
 //
 // Left out from the prototype, because nothing on the server backs them: time online, daily /
 // weekend / monthly goals and milestones, the bank name on the payout line, veg idle pay (the
@@ -48,6 +48,11 @@ import { palette, shadows } from "@/theme/tokens";
 
 const TABS = ["today", "weekly", "monthly"];
 const money = (n) => formatCurrency(Number(n) || 0);
+const shortMonth = (d) => new Date(d).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+const monthQuery = (d) => ({
+  queryKey: ["partner", "earnings", "month", monthKey(d)],
+  queryFn: () => client.get(`/partner/earnings?month=${monthKey(d)}`),
+});
 
 function Row({ label, value, total, negative }) {
   return (
@@ -134,34 +139,48 @@ export default function Earnings() {
   const navigation = useNavigation();
   const { params } = useRoute();
   const [period, setPeriod] = useState(TABS.includes(params?.period) ? params.period : "today");
-  // A picked day: { date, from } — `from` is which period's lines hold it (a week can start in
-  // last month, so a day tapped on the week chart may not be in this month's lines).
+  // Picked from the calendar or a chart: { type: "day", date, fromMonth? } (`fromMonth`: the past
+  // month it was opened from, to go back to) or { type: "month", date } (a past month).
   const [picked, setPicked] = useState(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => addMonths(new Date(), 0));
   const paneDir = useRef(1);
   const now = new Date();
+  const thisMonth = addMonths(now, 0);
 
   // From the live profile, not the sign-in snapshot — an approved fleet change wouldn't show there.
   const { data: profileData } = useQuery({ queryKey: ["partner", "profile"], queryFn: () => client.get("/partner/profile") });
   const isVeg = profileData?.partner?.fleetType === "veg";
   const { codEnabled } = usePartnerConfig();
 
-  const { data, isError, refetch } = useQuery({
-    queryKey: ["partner", "earnings", period],
-    queryFn: () => client.get(`/partner/earnings?period=${period}`),
-    // Keeps the last period on screen while the next one loads.
-    placeholderData: keepPreviousData,
-  });
-  // This month's lines: the calendar's day totals and any picked day.
-  const { data: monthData } = useQuery({
+  const { data, refetch, isError } = useQuery(
+    picked?.type === "day"
+      ? {
+          queryKey: ["partner", "earnings", "day", dayKey(picked.date)],
+          queryFn: () => client.get(`/partner/earnings?date=${dayKey(picked.date)}`),
+        }
+      : picked
+        ? monthQuery(picked.date)
+        : {
+            queryKey: ["partner", "earnings", period],
+            queryFn: () => client.get(`/partner/earnings?period=${period}`),
+            // Keeps the last tab on screen while the next one loads (never a picked day or month).
+            placeholderData: (prev, prevQuery) => (TABS.includes(prevQuery?.queryKey[2]) ? prev : undefined),
+          },
+  );
+  // This month also says how far back the calendar can go.
+  const { data: thisMonthData } = useQuery({
     queryKey: ["partner", "earnings", "monthly"],
     queryFn: () => client.get("/partner/earnings?period=monthly"),
   });
-  const { data: weekData } = useQuery({
-    queryKey: ["partner", "earnings", "weekly"],
-    queryFn: () => client.get("/partner/earnings?period=weekly"),
-    enabled: picked?.from === "weekly",
+  const calendarIsPast = calendarMonth < thisMonth;
+  const calendarQuery = useQuery({
+    ...(calendarIsPast
+      ? monthQuery(calendarMonth)
+      : { queryKey: ["partner", "earnings", "monthly"], queryFn: () => client.get("/partner/earnings?period=monthly") }),
+    enabled: calendarOpen,
   });
+  const firstMonth = thisMonthData?.firstDeliveryAt ? addMonths(thisMonthData.firstDeliveryAt, 0) : thisMonth;
   // Cash in hand is a separate endpoint on purpose (cashLedger.service.js), not derived from the
   // period above. Only exists while cash on delivery is switched on.
   const { data: cashInHandData } = useQuery({
@@ -176,20 +195,38 @@ export default function Earnings() {
   });
   const payouts = payoutsData?.payouts;
 
-  const calendarDays = useMemo(() => dayBars(monthData?.period, monthData?.deliveries), [monthData]);
+  const calendarDays = useMemo(
+    () => dayBars(monthPeriod(calendarMonth), calendarQuery.data?.days),
+    [calendarMonth, calendarQuery.data],
+  );
 
   function selectTab(next) {
     paneDir.current = TABS.indexOf(next) >= TABS.indexOf(period) ? 1 : -1;
     setPicked(null);
     setPeriod(next);
   }
-  function openDay(date, from = "monthly") {
+  function openDay(date, fromMonth = null) {
     paneDir.current = 1;
-    setPicked({ date, from });
+    setPicked({ type: "day", date, fromMonth });
   }
-  const backToToday = () => selectTab("today");
+  function openMonth(date) {
+    paneDir.current = -1;
+    setPicked({ type: "month", date });
+  }
+  function openCalendar() {
+    setCalendarMonth(addMonths(picked?.date ?? now, 0));
+    setCalendarOpen(true);
+  }
+  const back = !picked
+    ? null
+    : picked.fromMonth
+      ? { label: `Back to ${monthLabel(picked.fromMonth)}`, go: () => openMonth(picked.fromMonth) }
+      : picked.type === "month"
+        ? { label: "Back to this month", go: () => selectTab("monthly") }
+        : { label: "Back to today", go: () => selectTab("today") };
 
-  const tabIndex = picked ? 0 : TABS.indexOf(period);
+  const tab = !picked ? period : picked.type === "month" ? "monthly" : "today";
+  const tabIndex = TABS.indexOf(tab);
   const swipe = Gesture.Race(
     Gesture.Fling()
       .direction(Directions.LEFT)
@@ -198,7 +235,7 @@ export default function Earnings() {
     Gesture.Fling()
       .direction(Directions.RIGHT)
       .runOnJS(true)
-      .onEnd(() => (picked ? backToToday() : tabIndex > 0 && selectTab(TABS[tabIndex - 1]))),
+      .onEnd(() => (back ? back.go() : tabIndex > 0 && selectTab(TABS[tabIndex - 1]))),
   );
 
   const header = (
@@ -208,9 +245,9 @@ export default function Earnings() {
       </Text>
       <PressableScale
         kind="round"
-        onPress={() => setCalendarOpen(true)}
+        onPress={openCalendar}
         accessibilityRole="button"
-        accessibilityLabel={picked ? `Pick a day. Showing ${dayLabel(picked.date)}` : "Pick a day"}
+        accessibilityLabel={picked ? `Pick a day. Showing ${picked.type === "month" ? monthLabel(picked.date) : dayLabel(picked.date)}` : "Pick a day"}
         className={cn("size-11 items-center justify-center rounded-full border", picked ? "border-primary bg-primary" : "border-border bg-card")}
       >
         <CalendarDays size={20} color={picked ? palette.white : palette.ink} strokeWidth={1.8} />
@@ -218,69 +255,50 @@ export default function Earnings() {
     </View>
   );
 
-  if (isError) {
-    return (
-      <Screen edges={["top"]}>
-        {header}
-        <View className="flex-1 items-center justify-center px-6">
-          <PressableScale kind="small" onPress={() => refetch()} accessibilityRole="button" className="min-h-11 justify-center">
-            <Text className="text-center font-jakarta-semibold text-label text-destructive">Couldn’t load earnings — tap to retry</Text>
-          </PressableScale>
-        </View>
-      </Screen>
-    );
-  }
-  if (!data) {
-    return (
-      <Screen edges={["top"]}>
-        {header}
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center text-label text-ink-2">Loading earnings…</Text>
-        </View>
-      </Screen>
-    );
-  }
-
   // ---- The view in front of the rider ----
   let view;
-  if (picked) {
-    const source = picked.from === "weekly" ? weekData : monthData;
-    const lines = deliveriesOn(source?.deliveries, picked.date);
-    const totals = totalsOf(lines);
+  if (picked?.type === "day") {
     view = {
-      key: `day:${picked.date.toDateString()}`,
+      key: `day:${dayKey(picked.date)}`,
       heroLabel: dayLabel(picked.date),
-      totals,
-      lines,
-      bars: slotBars(source?.deliveries, picked.date, now),
+      bars: slotBars(data?.deliveries, picked.date, now),
       chartTitle: "By time of day",
       best: "Busiest",
       payoutDate: picked.date,
       empty: "No deliveries on this day.",
-      partial: false,
+    };
+  } else if (picked) {
+    view = {
+      key: `month:${monthKey(picked.date)}`,
+      heroLabel: monthLabel(picked.date),
+      bars: dayBars(monthPeriod(picked.date), data?.days, now),
+      chartTitle: "By day",
+      best: "Best",
+      payoutDate: null,
+      empty: `No deliveries in ${monthLabel(picked.date)}.`,
+      byDay: true,
     };
   } else {
-    const lines = data.deliveries ?? [];
     const isToday = period === "today";
     view = {
       key: period,
       heroLabel: isToday
         ? `Today · ${dayLabel(now)}`
         : period === "weekly"
-          ? `This week · ${shortDate(data.period?.start)} – ${shortDate(data.period?.end)}`
-          : `${monthLabel(data.period?.start ?? now)} · so far`,
-      totals: data,
-      lines,
-      bars: isToday ? slotBars(lines, now, now) : dayBars(data.period, lines, now),
+          ? data
+            ? `This week · ${shortDate(data.period?.start)} – ${shortDate(data.period?.end)}`
+            : "This week"
+          : `${monthLabel(data?.period?.start ?? now)} · so far`,
+      bars: isToday ? slotBars(data?.deliveries, now, now) : dayBars(data?.period, data?.days, now),
       chartTitle: isToday ? "By time of day" : "By day",
       best: isToday ? "Busiest" : "Best",
       payoutDate: period === "monthly" ? null : now,
-      empty: `No deliveries ${data.label ?? "in this period"}.`,
-      partial: Boolean(coveredFrom(lines)),
+      empty: `No deliveries ${data?.label ?? "in this period"}.`,
       byDay: !isToday,
     };
   }
-  const t = view.totals;
+  const lines = data?.deliveries ?? [];
+  const t = data ?? {};
   const orders = Number(t.orders) || 0;
   const best = bestBar(view.bars);
   const payoutLine = view.payoutDate ? payoutStatus(payoutFor(payouts, view.payoutDate)) : null;
@@ -298,9 +316,9 @@ export default function Earnings() {
   ].filter(Boolean);
 
   const tabOptions = [
-    { value: "today", label: picked ? shortDate(picked.date) : "Today" },
+    { value: "today", label: picked?.type === "day" ? shortDate(picked.date) : "Today" },
     { value: "weekly", label: "This week" },
-    { value: "monthly", label: "This month" },
+    { value: "monthly", label: picked?.type === "month" ? shortMonth(picked.date) : "This month" },
   ];
 
   return (
@@ -309,7 +327,7 @@ export default function Earnings() {
       <ScrollView className="flex-1" contentContainerClassName="gap-4 px-6 pb-6 pt-2.5" showsVerticalScrollIndicator={false}>
         <SegmentedTabs
           options={tabOptions}
-          value={picked ? "today" : period}
+          value={tab}
           onChange={selectTab}
           accessibilityLabel="Earnings period"
         />
@@ -320,43 +338,49 @@ export default function Earnings() {
             <View className="absolute size-[200px] rounded-full bg-onbrand-ring" style={{ right: -60, top: -70 }} />
             <View className="flex-row items-center justify-between gap-2">
               <Text className="flex-1 text-label text-white">{view.heroLabel}</Text>
-              {picked ? (
+              {back ? (
                 <PressableScale
                   kind="small"
-                  onPress={backToToday}
+                  onPress={back.go}
                   accessibilityRole="button"
-                  accessibilityLabel="Back to today"
+                  accessibilityLabel={back.label}
                   hitSlop={8}
                   className="rounded-full bg-white/20 px-[10px] py-[5px]"
                 >
-                  <Text className="font-jakarta-bold text-caption text-white">Back to today</Text>
+                  <Text className="font-jakarta-bold text-caption text-white">{back.label}</Text>
                 </PressableScale>
               ) : null}
             </View>
-            <CountUp
-              value={Number(t.totalEarned) || 0}
-              format={formatCurrency}
-              memoryKey="earnings.hero"
-              className="mt-1.5 font-jakarta-extrabold text-money leading-[48px] tracking-[-0.8px] text-white"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            />
-            <View className="mb-1.5 mt-3 flex-row flex-wrap gap-2">
-              {orders > 0 ? (
-                <>
-                  <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
-                    {`${orders} ${orders === 1 ? "order" : "orders"}`}
-                  </Badge>
-                  <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
-                    {`${money((Number(t.totalEarned) || 0) / orders)} / order`}
-                  </Badge>
-                </>
-              ) : (
-                <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
-                  No deliveries yet
-                </Badge>
-              )}
-            </View>
+            {data ? (
+              <>
+                <CountUp
+                  value={Number(t.totalEarned) || 0}
+                  format={formatCurrency}
+                  memoryKey="earnings.hero"
+                  className="mt-1.5 font-jakarta-extrabold text-money leading-[48px] tracking-[-0.8px] text-white"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                />
+                <View className="mb-1.5 mt-3 flex-row flex-wrap gap-2">
+                  {orders > 0 ? (
+                    <>
+                      <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
+                        {`${orders} ${orders === 1 ? "order" : "orders"}`}
+                      </Badge>
+                      <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
+                        {`${money((Number(t.totalEarned) || 0) / orders)} / order`}
+                      </Badge>
+                    </>
+                  ) : (
+                    <Badge className="bg-onbrand-chip" textClassName="font-jakarta-bold text-white">
+                      {picked ? "No deliveries" : "No deliveries yet"}
+                    </Badge>
+                  )}
+                </View>
+              </>
+            ) : (
+              <Text className="mb-1.5 mt-1.5 font-jakarta-extrabold text-money leading-[48px] text-white">₹—</Text>
+            )}
 
             {/* Cash strip: the same in every view, since cash doesn't depend on the period. */}
             {codEnabled && Number.isFinite(cashInHand) ? (
@@ -384,57 +408,70 @@ export default function Earnings() {
         </GestureDetector>
 
         {/* The view's pane: slides in sideways on every switch */}
-        <Animated.View key={view.key} entering={enter.pane({ dx: 20 * paneDir.current })} className="mt-1.5 gap-3">
-          <Card className="gap-3">
-            <View className="flex-row items-center justify-between gap-2">
-              <Text className="font-jakarta-bold text-label text-foreground">{view.chartTitle}</Text>
-              {best ? (
-                <Badge className="self-center" variant="success" icon={<TrendingUp size={14} color={palette.greenStrong} strokeWidth={1.8} />}>
-                  {`${view.best} ${best.name}`}
-                </Badge>
-              ) : null}
-            </View>
-            <BarChart
-              bars={view.bars}
-              highlight={best?.key}
-              onPressBar={view.byDay ? (bar) => openDay(bar.date, period) : undefined}
-            />
-            {view.partial ? (
-              <Text className="font-jakarta-medium text-caption text-ink-2">
-                Only your latest 100 deliveries are shown; earlier days are greyed out.
-              </Text>
-            ) : view.byDay ? (
-              <Text className="font-jakarta-medium text-caption text-ink-2">Tap a day to see it.</Text>
-            ) : null}
-          </Card>
-
-          <Card className="gap-[7px] px-4 py-[14px]">
-            <Text className="font-jakarta-bold text-label text-foreground">Breakdown</Text>
-            {rows.map((r) => (
-              <Row key={r.label} {...r} />
-            ))}
-            <Row label="Total" value={t.totalEarned} total />
-            {payoutLine ? (
-              <View className="mt-1 flex-row items-center gap-2">
-                <Landmark size={16} color={palette.ink2} strokeWidth={1.8} />
-                <Text className="flex-1 font-jakarta-medium text-caption text-ink-2">{payoutLine}</Text>
-              </View>
-            ) : null}
-          </Card>
-
-          <Card className="gap-0 py-3">
-            <Text className="pb-1 font-jakarta-bold text-label text-foreground">Deliveries</Text>
-            {view.lines.length ? (
-              view.lines.map((d, i) => (
-                <View key={String(d.orderId)} className={i > 0 ? "border-t border-border" : undefined}>
-                  <DeliveryLine d={d} />
-                </View>
-              ))
+        {!data ? (
+          <Card className="min-h-[120px] items-center justify-center">
+            {isError ? (
+              <PressableScale kind="small" onPress={() => refetch()} accessibilityRole="button" className="min-h-11 justify-center">
+                <Text className="text-center font-jakarta-semibold text-label text-destructive">Couldn’t load earnings — tap to retry</Text>
+              </PressableScale>
             ) : (
-              <Text className="py-2 text-label text-ink-2">{view.empty}</Text>
+              <Text className="text-center text-label text-ink-2">Loading earnings…</Text>
             )}
           </Card>
-        </Animated.View>
+        ) : (
+          <Animated.View key={view.key} entering={enter.pane({ dx: 20 * paneDir.current })} className="mt-1.5 gap-3">
+            <Card className="gap-3">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="font-jakarta-bold text-label text-foreground">{view.chartTitle}</Text>
+                {best ? (
+                  <Badge className="self-center" variant="success" icon={<TrendingUp size={14} color={palette.greenStrong} strokeWidth={1.8} />}>
+                    {`${view.best} ${best.name}`}
+                  </Badge>
+                ) : null}
+              </View>
+              <BarChart
+                bars={view.bars}
+                highlight={best?.key}
+                onPressBar={view.byDay ? (bar) => openDay(bar.date, picked?.date) : undefined}
+              />
+              {view.byDay && orders > 0 ? (
+                <Text className="font-jakarta-medium text-caption text-ink-2">Tap a day to see it.</Text>
+              ) : null}
+            </Card>
+
+            <Card className="gap-[7px] px-4 py-[14px]">
+              <Text className="font-jakarta-bold text-label text-foreground">Breakdown</Text>
+              {rows.map((r) => (
+                <Row key={r.label} {...r} />
+              ))}
+              <Row label="Total" value={t.totalEarned} total />
+              {payoutLine ? (
+                <View className="mt-1 flex-row items-center gap-2">
+                  <Landmark size={16} color={palette.ink2} strokeWidth={1.8} />
+                  <Text className="flex-1 font-jakarta-medium text-caption text-ink-2">{payoutLine}</Text>
+                </View>
+              ) : null}
+            </Card>
+
+            <Card className="gap-0 py-3">
+              <Text className="pb-1 font-jakarta-bold text-label text-foreground">Deliveries</Text>
+              {lines.length ? (
+                lines.map((d, i) => (
+                  <View key={String(d.orderId)} className={i > 0 ? "border-t border-border" : undefined}>
+                    <DeliveryLine d={d} />
+                  </View>
+                ))
+              ) : (
+                <Text className="py-2 text-label text-ink-2">{view.empty}</Text>
+              )}
+              {lines.length < orders ? (
+                <Text className="border-t border-border pt-[10px] font-jakarta-medium text-caption text-ink-2">
+                  {`Showing the latest ${lines.length} of ${orders}. Tap a day in the chart to see all of its deliveries.`}
+                </Text>
+              ) : null}
+            </Card>
+          </Animated.View>
+        )}
 
         <WeeklyPayouts payouts={payouts} />
       </ScrollView>
@@ -442,15 +479,26 @@ export default function Earnings() {
       <EarningsCalendar
         open={calendarOpen}
         onClose={() => setCalendarOpen(false)}
+        month={calendarMonth}
         days={calendarDays}
-        view={picked ? "day" : period}
-        selected={picked?.date ?? null}
+        status={calendarQuery.data ? "ready" : calendarQuery.isError ? "error" : "loading"}
+        onRetry={() => calendarQuery.refetch()}
+        canPrev={calendarMonth > firstMonth}
+        canNext={calendarIsPast}
+        onMonth={(n) => setCalendarMonth((m) => addMonths(m, n))}
+        onSeeMonth={() => {
+          if (calendarIsPast) openMonth(calendarMonth);
+          else selectTab("monthly");
+          setCalendarOpen(false);
+        }}
+        view={picked?.type ?? period}
+        selected={picked?.type === "day" ? picked.date : null}
         now={now}
         onQuick={(q) => {
           selectTab(q);
           setCalendarOpen(false);
         }}
-        onPickDay={(date) => (sameDay(date, now) ? selectTab("today") : openDay(date, "monthly"))}
+        onPickDay={(date) => (sameDay(date, now) ? selectTab("today") : openDay(date))}
       />
     </Screen>
   );

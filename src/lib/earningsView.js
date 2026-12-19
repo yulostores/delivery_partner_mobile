@@ -1,12 +1,6 @@
-// Chart and day views for the Earnings screen, built only from the server's own delivery lines
-// (GET /partner/earnings → `deliveries`: deliveredAt + the frozen breakdown of each delivery).
-// The server has no per-day or per-hour endpoint, so these are grouped here; every figure is a
-// sum of the same lines the server totals, so a day always equals its deliveries.
-//
-// The server returns at most LINES_LIMIT lines per period (newest first). When a period hits
-// that cap, older days can't be rebuilt; `coveredFrom` says from when the lines are complete.
-
-export const LINES_LIMIT = 100;
+// Chart and calendar views for the Earnings screen, built only from the server's own figures
+// (GET /partner/earnings). `days` has the total of every day with a delivery, for any month;
+// `deliveries` has each delivery's frozen breakdown. Only the time-of-day chart is grouped here.
 
 const DAY = 24 * 60 * 60 * 1000;
 const num = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
@@ -18,39 +12,25 @@ export const startOfDay = (d) => {
   return x;
 };
 export const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime();
+// "2026-10" and "2026-10-05": the forms the server takes as `month` and `date`.
+export const monthKey = (d) => {
+  const x = new Date(d);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`;
+};
+export const addMonths = (d, n) => {
+  const x = new Date(d);
+  return new Date(x.getFullYear(), x.getMonth() + n, 1);
+};
+export const monthPeriod = (d) => ({ start: addMonths(d, 0), end: new Date(addMonths(d, 1).getTime() - 1) });
 export const dayKey = (d) => {
   const x = new Date(d);
-  return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`;
+  return `${monthKey(x)}-${String(x.getDate()).padStart(2, "0")}`;
 };
 
 export const dayLabel = (d) =>
   new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
 export const shortDate = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 export const monthLabel = (d) => new Date(d).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
-
-/** The earliest moment from which `deliveries` is complete (null = complete for the period). */
-export function coveredFrom(deliveries) {
-  if (!deliveries || deliveries.length < LINES_LIMIT) return null;
-  return new Date(deliveries[deliveries.length - 1].deliveredAt);
-}
-
-/** Same shape as the server's period totals, summed from delivery lines. */
-export function totalsOf(deliveries) {
-  const t = { orders: 0, basePay: 0, distancePay: 0, peakSurge: 0, tips: 0, penalties: 0, totalEarned: 0 };
-  for (const d of deliveries ?? []) {
-    t.orders += 1;
-    t.basePay += num(d.basePay);
-    t.distancePay += num(d.distancePay);
-    t.peakSurge += num(d.surgePay);
-    t.tips += num(d.tip);
-    t.penalties += num(d.penalty);
-    t.totalEarned += num(d.total);
-  }
-  for (const k of Object.keys(t)) if (k !== "orders") t[k] = round2(t[k]);
-  return t;
-}
-
-export const deliveriesOn = (deliveries, day) => (deliveries ?? []).filter((d) => sameDay(d.deliveredAt, day));
 
 const hourLabel = (h) => {
   const hh = h % 24;
@@ -72,7 +52,7 @@ const hourRange = (h) => {
  * `now` marks the current slot, and later slots are future stubs, when the day is today.
  */
 export function slotBars(deliveries, day, now = new Date()) {
-  const lines = deliveriesOn(deliveries, day);
+  const lines = (deliveries ?? []).filter((d) => sameDay(d.deliveredAt, day));
   const earliest = lines.reduce((h, d) => Math.min(h, new Date(d.deliveredAt).getHours()), 8);
   const first = Math.floor(earliest / 2) * 2;
   const isToday = sameDay(day, now);
@@ -94,20 +74,12 @@ export function slotBars(deliveries, day, now = new Date()) {
   return bars;
 }
 
-/**
- * Every day of a period ({ start, end } from the server), with what each earned. Days before
- * `coveredFrom` are marked `unknown` (outside the lines the server returned).
- */
-export function dayBars(period, deliveries, now = new Date()) {
+/** Every day of a period ({ start, end }), with what each earned (`totals` = the server's `days`). */
+export function dayBars(period, totals, now = new Date()) {
   if (!period?.start || !period?.end) return [];
   const start = startOfDay(period.start);
   const end = new Date(period.end);
-  const cover = coveredFrom(deliveries);
-  const byDay = new Map();
-  for (const d of deliveries ?? []) {
-    const k = dayKey(d.deliveredAt);
-    byDay.set(k, round2((byDay.get(k) ?? 0) + num(d.total)));
-  }
+  const byDay = new Map((totals ?? []).map((d) => [d.date, num(d.total)]));
   const days = [];
   const short = (end - start) / DAY <= 7; // a week: weekday letters; longer: day numbers
   // Step by calendar day (setDate), not by 24 h, so a DST change can't drift the dates.
@@ -121,7 +93,6 @@ export function dayBars(period, deliveries, now = new Date()) {
       value: byDay.get(dayKey(day)) ?? 0,
       now: sameDay(day, now),
       future: startOfDay(now) < day,
-      unknown: Boolean(cover && startOfDay(cover) > day),
     });
   }
   return days;
@@ -130,6 +101,6 @@ export function dayBars(period, deliveries, now = new Date()) {
 /** The highest bar that earned anything (the "Busiest" / "Best" one), or null. */
 export function bestBar(bars) {
   let best = null;
-  for (const b of bars) if (!b.future && !b.unknown && b.value > 0 && (!best || b.value > best.value)) best = b;
+  for (const b of bars) if (!b.future && b.value > 0 && (!best || b.value > best.value)) best = b;
   return best;
 }
