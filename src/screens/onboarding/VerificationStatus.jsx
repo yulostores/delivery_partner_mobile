@@ -20,7 +20,7 @@ import { palette } from "@/theme/tokens";
 
 // Prototype "review" and "approved", driven by the real verification status (polled every 20 s
 // while open). Under review: spinning clock + timeline. Approved: green badge pops in, confetti,
-// then what's set up for the rider and the way on to training.
+// then what's set up for the rider and the way on to the training videos.
 
 const COPY = {
   pending_documents: {
@@ -56,7 +56,7 @@ function timelineFor(status) {
       detail:
         status === "under_review" ? "In progress · usually under 24 hours" : blocked ? "Needs your attention" : "Up next",
     },
-    { title: "Account approved", state: "todo", detail: "Then a short training, and you can start" },
+    { title: "Account approved", state: "todo", detail: "Then you can start delivering" },
   ];
 }
 
@@ -103,7 +103,7 @@ function Approved({ onContinue }) {
       title: "Payouts set up",
       detail: `To ${bank.bankName ? `${bank.bankName} ` : "account "}••${last4}`,
     },
-    { icon: Play, tone: "info", title: "Short training next", detail: "A few quick videos before your first order" },
+    { icon: Play, tone: "info", title: "Training videos", detail: "Watch them now, or later from Profile" },
   ].filter(Boolean);
 
   return (
@@ -126,7 +126,7 @@ function Approved({ onContinue }) {
               {first ? `You’re all set, ${first}!` : "You’re all set!"}
             </Text>
             <Text className="px-4 text-center text-label text-ink-2">
-              Your account is approved. Finish a short training to start delivering.
+              Your account is approved. You can start delivering.
             </Text>
           </Animated.View>
 
@@ -146,7 +146,7 @@ function Approved({ onContinue }) {
         </ScrollView>
       </View>
       <Animated.View entering={enter.rise({ delay: 550 })} className="px-6 pb-4 pt-3">
-        <Button onPress={onContinue}>Continue to training</Button>
+        <Button onPress={onContinue}>Continue</Button>
       </Animated.View>
       <Confetti />
     </>
@@ -186,7 +186,6 @@ export default function VerificationStatus() {
 
   const status = data?.verificationStatus ?? "pending_documents";
 
-  // TrainingModule works out the current module from GET /partner/training/status itself.
   const toTraining = () => navigation.navigate("OnboardingTraining");
 
   if (status === "approved") {

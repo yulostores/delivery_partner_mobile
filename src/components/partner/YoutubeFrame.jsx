@@ -1,0 +1,37 @@
+import { Linking } from "react-native";
+import { WebView } from "react-native-webview";
+
+import { PLAYER_ORIGIN, playerHtml, playerMessage } from "@/lib/youtubePlayer";
+import { palette } from "@/theme/tokens";
+
+// The player page in a WebView. YoutubeFrame.web.jsx is the browser version.
+
+// Only the player itself loads in here; "Watch on YouTube", the channel and so on open outside.
+function keepInside({ url, isTopFrame }) {
+  if (isTopFrame === false || url.startsWith("about:") || url.startsWith(PLAYER_ORIGIN)) return true;
+  if (/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(url)) return true;
+  if (/^https?:/.test(url)) Linking.openURL(url).catch(() => {});
+  return false;
+}
+
+export default function YoutubeFrame({ youtubeId, title, autoplay, onMessage }) {
+  return (
+    <WebView
+      source={{ html: playerHtml(youtubeId, { autoplay }), baseUrl: PLAYER_ORIGIN }}
+      originWhitelist={["*"]}
+      onMessage={(e) => onMessage(playerMessage(e.nativeEvent.data))}
+      onError={() => onMessage("error")}
+      // Android ends a WebView's process when memory is short; without this the app closes too.
+      onRenderProcessGone={() => onMessage("error")}
+      onShouldStartLoadWithRequest={keepInside}
+      mediaPlaybackRequiresUserAction={false}
+      allowsInlineMediaPlayback
+      allowsFullscreenVideo
+      setSupportMultipleWindows={false}
+      scrollEnabled={false}
+      accessibilityLabel={title}
+      // Just under 1: at full opacity Android can crash when the screen animates out.
+      style={{ flex: 1, backgroundColor: palette.ink, opacity: 0.99 }}
+    />
+  );
+}

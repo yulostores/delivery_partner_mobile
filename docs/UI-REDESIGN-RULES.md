@@ -97,7 +97,7 @@ Confirm each mapping by reading the screen before restyling it.
 | about | `OnboardingPersonalInfo` |
 | vehicle | `OnboardingVehicleDetails` |
 | docs | `OnboardingDocuments` (+ `OnboardingDocumentCapture`, `SelfieCapture`, `OnboardingBankDetails`) |
-| review / approved | `OnboardingStatus` / (`OnboardingTraining*` today) |
+| review / approved | `OnboardingStatus` / `OnboardingTraining` (YouTube videos set in the super admin, optional to watch; also opened from Profile) |
 | home + offer + skip | `HomeOffline` + `OrdersIncoming` (transparent route: locked offer sheet + reason sheet; skip/expiry = toast, the old `OrdersReject` / `OrdersSkipConfirmed` routes are gone) |
 | pickup / restaurant | `DeliveryPickup` / `DeliveryVegCheckpoint` |
 | drop / collect | `DeliveryNavigate` / `DeliveryHandover`, `DeliveryCodCollection`, `DeliveryPaymentReceived` |
