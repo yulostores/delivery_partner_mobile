@@ -192,6 +192,7 @@ function OrderSheet({ orderId, onClose }) {
               <Text className="font-jakarta-bold text-caption uppercase tracking-[0.48px] text-ink-2">You earned</Text>
               <Line label="Base pay" value={formatCurrency(e.basePay)} />
               <Line label={`Distance pay${o.distanceKm != null ? ` · ${o.distanceKm} km` : ""}`} value={formatCurrency(e.distancePay)} />
+              {e.distanceIncentive > 0 ? <Line label="Distance incentive" value={formatCurrency(e.distanceIncentive)} /> : null}
               {e.surgePay > 0 ? <Line label="Peak surge" value={formatCurrency(e.surgePay)} /> : null}
               {e.tip > 0 ? <Line label="Tip (100% yours)" value={formatCurrency(e.tip)} /> : null}
               {e.penalty > 0 ? <Line label="Penalty" value={`−${formatCurrency(e.penalty)}`} /> : null}

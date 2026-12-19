@@ -271,9 +271,14 @@ export default function IncomingOrder() {
             <Text className="font-jakarta-extrabold text-[36px] leading-[43px] tracking-[-0.72px] text-foreground">
               {order.fare != null ? formatCurrency(order.fare) : "—"}
             </Text>
-            {/* fare is the server's figure for this delivery — base + distance pay + the
-                customer's tip, the same breakdown frozen onto the order on Accept. */}
+            {/* fare is the server's figure for this delivery — base + distance pay +
+                distance incentive + the customer's tip, the same breakdown frozen onto the order on Accept. */}
             <Text className="font-jakarta-medium text-caption text-ink-2">Your earning · tip included</Text>
+            {Number(order.distanceIncentive) > 0 ? (
+              <Text className="font-jakarta-semibold text-caption text-success-strong">
+                {`Includes ${formatCurrency(Number(order.distanceIncentive))} distance incentive`}
+              </Text>
+            ) : null}
           </View>
           <RingTimer seconds={secondsLeft} total={totalRef.current} />
         </View>

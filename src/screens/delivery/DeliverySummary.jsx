@@ -21,13 +21,13 @@ import { goToTab } from "@/navigation/tabs";
 import useNoBack from "@/navigation/useNoBack";
 import { palette, shadows } from "@/theme/tokens";
 
-// The trip's earning: the server's own total (GET …/summary — base + distance pay + surge +
-// tip − penalty). An older backend without `total` falls back to the same sum of its parts.
+// The trip's earning: the server's own total (GET …/summary — base + distance pay + incentive +
+// surge + tip − penalty). An older backend without `total` falls back to the same sum of its parts.
 const part = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
 const tripEarningOf = (p) => {
   if (!p) return null;
   if (Number.isFinite(Number(p.total))) return Number(p.total);
-  return Math.round((part(p.basePay) + part(p.distancePay) + part(p.surge) + part(p.tip) - part(p.penalty)) * 100) / 100;
+  return Math.round((part(p.basePay) + part(p.distancePay) + part(p.distanceIncentive) + part(p.surge) + part(p.tip) - part(p.penalty)) * 100) / 100;
 };
 
 function Row({ label, value, accent }) {
@@ -108,6 +108,11 @@ export default function DeliverySummary() {
         {
           label: `Distance pay${totalKm != null ? ` · ${totalKm} km` : ""}`,
           value: formatCurrency(part(payout.distancePay)),
+        },
+        part(payout.distanceIncentive) > 0 && {
+          label: "Distance incentive",
+          value: formatCurrency(part(payout.distanceIncentive)),
+          accent: true,
         },
         surge > 0 && { label: "Peak surge", value: formatCurrency(surge) },
         part(payout.tip) > 0 && { label: "Tip (100% yours)", value: formatCurrency(part(payout.tip)), accent: true },

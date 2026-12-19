@@ -75,6 +75,7 @@ function DeliveryLine({ d }) {
   const parts = [
     `Base ${money(d.basePay)}`,
     Number(d.distancePay) > 0 && `Distance ${money(d.distancePay)}`,
+    Number(d.distanceIncentive) > 0 && `Incentive ${money(d.distanceIncentive)}`,
     Number(d.surgePay) > 0 && `Surge ${money(d.surgePay)}`,
     Number(d.tip) > 0 && `Tip ${money(d.tip)}`,
     Number(d.penalty) > 0 && `Penalty −${money(d.penalty)}`,
@@ -306,10 +307,8 @@ export default function Earnings() {
   const rows = [
     { label: "Base pay", value: t.basePay },
     { label: "Distance pay", value: t.distancePay },
-    (Number(t.peakSurge) > 0 || Number(t.incentiveBonus) > 0) && {
-      label: "Surge & incentives",
-      value: (Number(t.peakSurge) || 0) + (Number(t.incentiveBonus) || 0),
-    },
+    Number(t.incentiveBonus) > 0 && { label: "Distance incentive", value: t.incentiveBonus },
+    Number(t.peakSurge) > 0 && { label: "Peak surge", value: t.peakSurge },
     { label: "Tips", value: t.tips },
     isVeg && Number(t.idlePay) > 0 && { label: "Veg fleet idle pay", value: t.idlePay },
     Number(t.penalties) > 0 && { label: "Penalties", value: t.penalties, negative: true },
