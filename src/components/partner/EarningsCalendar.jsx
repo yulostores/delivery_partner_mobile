@@ -1,22 +1,27 @@
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
+import { ChevronLeft, ChevronRight } from "lucide-react-native";
 
 import { cn } from "@/lib/utils";
 import { PressableScale } from "@/motion";
 import Sheet from "@/components/ui/Sheet";
+import SmallButton from "@/components/ui/SmallButton";
 import Text from "@/components/ui/Text";
 import { monthLabel, sameDay, startOfDay } from "@/lib/earningsView";
+import { palette } from "@/theme/tokens";
 
 // "See earnings for" sheet (prototype `#calSheet`; spec "Date picker"). Quick picks (Today,
-// Yesterday, This week, This month — the one in view is filled), then this month's grid starting
+// Yesterday, This week, This month — the one in view is filled), then one month's grid starting
 // on Monday. Each day shows what it earned in green, or "—". Today has an orange ring, the
-// picked day is filled orange, future days (and days the server's lines don't cover) are
+// picked day is filled orange, future days are
 // disabled. Tapping a day shows it and closes the sheet 180 ms later.
 //
-// Only the current month: the server returns this month's deliveries, nothing older.
+// The arrows move between months, back to the rider's first delivery (client, 2026-12-20). The
+// button under the grid opens the whole month.
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const PICK_CLOSE_MS = 180;
+const GRID_HEIGHT = 6 * 52; // six weeks, so the arrows stay put between months
 
 const rupees = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
@@ -41,14 +46,45 @@ function Quick({ label, on, disabled, onPress }) {
   );
 }
 
-export default function EarningsCalendar({ open, onClose, days, view, selected, onQuick, onPickDay, now = new Date() }) {
+function Arrow({ icon: Icon, label, disabled, onPress }) {
+  return (
+    <PressableScale
+      kind="round"
+      onPress={disabled ? undefined : onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      accessibilityLabel={label}
+      className={cn("size-11 items-center justify-center rounded-full bg-secondary", disabled && "opacity-40")}
+    >
+      <Icon size={20} color={palette.ink} strokeWidth={1.8} />
+    </PressableScale>
+  );
+}
+
+// `days` is the shown month's, from dayBars(); `status` is "loading" | "error" | "ready".
+export default function EarningsCalendar({
+  open,
+  onClose,
+  month,
+  days,
+  status,
+  onRetry,
+  canPrev,
+  canNext,
+  onMonth,
+  onSeeMonth,
+  view,
+  selected,
+  onQuick,
+  onPickDay,
+  now = new Date(),
+}) {
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const first = days[0]?.date ?? startOfDay(now);
-  const lead = (new Date(first).getDay() + 6) % 7; // blanks before the 1st (Monday start)
+  const lead = (month.getDay() + 6) % 7; // blanks before the 1st (Monday start)
   const yesterday = startOfDay(new Date(now.getTime() - 24 * 60 * 60 * 1000));
-  const yesterdayDay = days.find((d) => sameDay(d.date, yesterday));
   const yesterdayOn = view === "day" && selected && sameDay(selected, yesterday);
 
   function pick(date) {
@@ -59,23 +95,27 @@ export default function EarningsCalendar({ open, onClose, days, view, selected, 
 
   return (
     <Sheet open={open} onClose={onClose} accessibilityLabel="See earnings for">
-      <View className="flex-row items-center justify-between">
-        <Text accessibilityRole="header" className="font-jakarta-bold text-title text-foreground">
-          See earnings for
-        </Text>
-        <Text className="font-jakarta-medium text-caption text-ink-2">{monthLabel(first)}</Text>
-      </View>
+      <Text accessibilityRole="header" className="font-jakarta-bold text-title text-foreground">
+        See earnings for
+      </Text>
 
       <View className="mb-[14px] mt-3 flex-row gap-1.5">
         <Quick label="Today" on={view === "today"} onPress={() => onQuick("today")} />
         <Quick
           label="Yesterday"
           on={yesterdayOn}
-          disabled={!yesterdayDay || yesterdayDay.unknown}
           onPress={() => pick(yesterday)}
         />
         <Quick label="This week" on={view === "weekly"} onPress={() => onQuick("weekly")} />
         <Quick label="This month" on={view === "monthly"} onPress={() => onQuick("monthly")} />
+      </View>
+
+      <View className="mb-2 flex-row items-center justify-between gap-2">
+        <Arrow icon={ChevronLeft} label="Previous month" disabled={!canPrev} onPress={() => onMonth(-1)} />
+        <Text accessibilityLiveRegion="polite" className="flex-1 text-center font-jakarta-bold text-label text-foreground">
+          {monthLabel(month)}
+        </Text>
+        <Arrow icon={ChevronRight} label="Next month" disabled={!canNext} onPress={() => onMonth(1)} />
       </View>
 
       <View className="flex-row pb-1">
@@ -86,14 +126,14 @@ export default function EarningsCalendar({ open, onClose, days, view, selected, 
         ))}
       </View>
 
-      <View className="flex-row flex-wrap">
+      <View className="flex-row flex-wrap content-start" style={{ minHeight: GRID_HEIGHT }}>
         {Array.from({ length: lead }).map((_, i) => (
           <View key={`b${i}`} style={{ width: `${100 / 7}%` }} />
         ))}
         {days.map((d) => {
-          const disabled = d.future || d.unknown;
+          const disabled = d.future;
           const isSel = view === "day" && selected && sameDay(selected, d.date);
-          const total = d.future ? "" : d.unknown ? "n/a" : d.value > 0 ? rupees(d.value) : "—";
+          const total = d.future || status !== "ready" ? "" : d.value > 0 ? rupees(d.value) : "—";
           return (
             <View key={d.key} style={{ width: `${100 / 7}%` }} className="p-0.5">
               <PressableScale kind="small"
@@ -101,7 +141,7 @@ export default function EarningsCalendar({ open, onClose, days, view, selected, 
                 disabled={disabled}
                 accessibilityRole="button"
                 accessibilityState={{ selected: !!isSel, disabled }}
-                accessibilityLabel={`${d.name}${d.future ? "" : `, ${d.unknown ? "not available" : d.value > 0 ? rupees(d.value) : "no earnings"}`}`}
+                accessibilityLabel={`${d.name}${d.future || status !== "ready" ? "" : `, ${d.value > 0 ? rupees(d.value) : "no earnings"}`}`}
                 className={cn(
                   "h-12 items-center justify-center rounded-tile",
                   isSel ? "bg-primary" : d.now ? "border-[1.5px] border-primary" : "",
@@ -132,9 +172,18 @@ export default function EarningsCalendar({ open, onClose, days, view, selected, 
         })}
       </View>
 
-      <Text className="mt-[10px] text-center font-jakarta-medium text-caption text-ink-2">
-        Tap a day to see what you earned
-      </Text>
+      {status === "error" ? (
+        <PressableScale kind="small" onPress={onRetry} accessibilityRole="button" className="mt-1 min-h-11 justify-center">
+          <Text className="text-center font-jakarta-semibold text-caption text-destructive">Couldn’t load this month. Tap to retry.</Text>
+        </PressableScale>
+      ) : (
+        <Text className="mt-[10px] text-center font-jakarta-medium text-caption text-ink-2">
+          {status === "loading" ? "Loading this month…" : "Tap a day to see what you earned"}
+        </Text>
+      )}
+      <SmallButton className="mt-3" onPress={onSeeMonth}>
+        {`See all of ${monthLabel(month)}`}
+      </SmallButton>
     </Sheet>
   );
 }
