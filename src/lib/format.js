@@ -1,9 +1,3 @@
-export function formatDuration(totalSeconds) {
-  const m = Math.floor(totalSeconds / 60);
-  const s = Math.floor(totalSeconds % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
 // The Home screen's duty-time clock: "00:42", "59:59", then hours — "1:00:00", "35:46:09".
 // Minutes alone grew to "2146:09" on a long shift, which reads as nothing at all.
 export function formatClock(totalSeconds) {

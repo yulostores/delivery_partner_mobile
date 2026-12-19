@@ -16,8 +16,7 @@ import DocumentCapture from "@/screens/onboarding/DocumentCapture";
 import VehicleDetailsForm from "@/screens/onboarding/VehicleDetailsForm";
 import BankPaymentDetails from "@/screens/onboarding/BankPaymentDetails";
 import VerificationStatus from "@/screens/onboarding/VerificationStatus";
-import TrainingModule from "@/screens/onboarding/TrainingModule";
-import TrainingComplete from "@/screens/onboarding/TrainingComplete";
+import TrainingVideos from "@/screens/onboarding/TrainingVideos";
 import Home from "@/screens/home/Home";
 import FleetBadgeInfo from "@/screens/home/FleetBadgeInfo";
 import OrdersTab from "@/screens/orders/OrdersTab";
@@ -73,8 +72,7 @@ function OnboardingStack() {
         <Stack.Screen name="OnboardingVehicleDetails" component={VehicleDetailsForm} />
         <Stack.Screen name="OnboardingBankDetails" component={BankPaymentDetails} />
         <Stack.Screen name="OnboardingStatus" component={VerificationStatus} />
-        <Stack.Screen name="OnboardingTraining" component={TrainingModule} />
-        <Stack.Screen name="OnboardingTrainingComplete" component={TrainingComplete} />
+        <Stack.Screen name="OnboardingTraining" component={TrainingVideos} />
       </Stack.Navigator>
     </OnboardingProvider>
   );

@@ -20,12 +20,7 @@ export const linking = {
           OnboardingVehicleDetails: "onboarding/vehicle-details",
           OnboardingBankDetails: "onboarding/bank-details",
           OnboardingStatus: "onboarding/status",
-          // No :moduleId param anymore (Step 8) — TrainingModule.jsx derives its current module
-          // from GET /partner/training/status (server-tracked), and TrainingComplete.jsx takes a
-          // rich object of just-completed-module details as a route param, neither of which is
-          // meaningfully URL-encodable.
           OnboardingTraining: "onboarding/training",
-          OnboardingTrainingComplete: "onboarding/training/complete",
         },
       },
       Main: {

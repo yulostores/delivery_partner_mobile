@@ -9,11 +9,9 @@ import { usePartnerAuth } from "@/context/PartnerAuthContext";
 const OnboardingContext = createContext(null);
 
 export const ONBOARDING_STATUS_KEY = ["partner", "onboarding", "status"];
-export const TRAINING_STATUS_KEY = ["partner", "training", "status"];
 
 // Document upload progress + verification status now come from the real backend
-// (GET /api/partner/onboarding/status) instead of local state. `training` (Step 8) does too now,
-// from GET /api/partner/training/status.
+// (GET /api/partner/onboarding/status) instead of local state.
 export function OnboardingProvider({ children }) {
   const queryClient = useQueryClient();
   const { isAuthenticated } = usePartnerAuth();
@@ -60,18 +58,6 @@ export function OnboardingProvider({ children }) {
     return queryClient.invalidateQueries({ queryKey: ONBOARDING_STATUS_KEY });
   };
 
-  // Training is only reachable once approved, and the backend enforces that with its own 403
-  // (training.controller.js's assertApprovedForTraining) — gating the fetch on verificationStatus
-  // avoids hitting a guaranteed 403 on every other onboarding screen for a partner who isn't
-  // there yet.
-  const { data: training, isError: trainingError } = useQuery({
-    queryKey: TRAINING_STATUS_KEY,
-    queryFn: () => client.get("/partner/training/status"),
-    enabled: verificationStatus === "approved",
-  });
-
-  const refreshTrainingStatus = () => queryClient.invalidateQueries({ queryKey: TRAINING_STATUS_KEY });
-
   return (
     <OnboardingContext.Provider
       value={{
@@ -85,9 +71,6 @@ export function OnboardingProvider({ children }) {
         verificationNotes,
         onboardingStatusError,
         refreshOnboardingStatus,
-        training,
-        trainingError,
-        refreshTrainingStatus,
       }}
     >
       {children}

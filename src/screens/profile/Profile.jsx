@@ -8,13 +8,13 @@ import {
   Bike,
   Check,
   ChevronRight,
+  CirclePlay,
   FileText,
   HelpCircle,
   Landmark,
   Leaf,
   LogOut,
   ScrollText,
-  Shield,
   Star,
   Truck,
   User,
@@ -31,7 +31,7 @@ import Text from "@/components/ui/Text";
 import { toast } from "@/components/ui/Toast";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
 import client from "@/api/client";
-import { TRAINING_STATUS_KEY } from "@/context/OnboardingContext";
+import { trainingVideosQuery } from "@/api/trainingVideos";
 import { CREW_AVAILABLE, PRIZES_LIVE } from "@/api/crew";
 import { cn } from "@/lib/utils";
 import { enter, PressableScale } from "@/motion";
@@ -43,8 +43,8 @@ import { palette } from "@/theme/tokens";
 //
 // Every figure is the rider's own record from GET /partner/profile. The prototype's on-time %
 // and rider ID don't exist on the server, so the stats are deliveries, rating and time with
-// Yulo. Kept from before: fleet change request and veg fleet training. Crew (sample data) shows
-// only in dev builds (CREW_AVAILABLE). Not shown until it exists: general safety training.
+// Yulo. Kept from before: fleet change request and training
+// videos. Crew (sample data) shows only in dev builds (CREW_AVAILABLE).
 
 const initialsOf = (name) =>
   (name ?? "")
@@ -143,14 +143,8 @@ export default function Profile() {
 
   const { data } = useQuery({ queryKey: ["partner", "profile"], queryFn: () => client.get("/partner/profile") });
   const partner = data?.partner;
-  // Training done: the row says so and stays put — opening the training screen with nothing left
-  // to watch bounced the rider to Home without a word.
-  const { data: training } = useQuery({
-    queryKey: TRAINING_STATUS_KEY,
-    queryFn: () => client.get("/partner/training/status"),
-    enabled: partner?.verificationStatus === "approved",
-  });
-  const trainingDone = Boolean(training) && !training.moduleId;
+  const { data: videos } = useQuery(trainingVideosQuery);
+  const watched = videos?.filter((v) => v.watched).length ?? 0;
   const isVeg = partner?.fleetType === "veg";
   const rating = Number(partner?.rating);
   const docs = documentsChip(partner?.documents);
@@ -197,10 +191,18 @@ export default function Profile() {
       onPress: () => navigation.navigate("ProfileFleetChange"),
     },
     {
-      icon: Shield,
-      label: "Veg fleet training",
-      chip: trainingDone ? { variant: "success", label: "Completed", check: true } : null,
-      onPress: trainingDone ? undefined : () => navigation.navigate("Onboarding", { screen: "OnboardingTraining" }),
+      icon: CirclePlay,
+      label: "Training videos",
+      chip: !videos?.length
+        ? null
+        : watched === videos.length
+          ? { variant: "success", label: "Completed", check: true }
+          : { variant: "muted", label: `${watched} of ${videos.length} watched` },
+      // `state` as for the bank form above.
+      onPress: () =>
+        navigation.navigate("Onboarding", {
+          state: { routes: [{ name: "OnboardingTraining", params: { fromProfile: true } }] },
+        }),
     },
     ...(CREW_AVAILABLE ? [{ icon: Users, label: PRIZES_LIVE ? "Friends, Top 10 & Yulo rewards" : "Friends & Top 10", onPress: () => navigation.navigate("Crew") }] : []),
     { icon: HelpCircle, label: "Help & support", onPress: () => navigation.navigate("ProfileHelpSupport") },
