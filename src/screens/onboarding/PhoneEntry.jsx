@@ -3,13 +3,14 @@ import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Bike, Clock, Shield, Wallet } from "lucide-react-native";
+import { Clock, Shield, Wallet } from "lucide-react-native";
 
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Screen from "@/components/ui/Screen";
 import { KeyboardAware, KeyboardScrollView } from "@/components/ui/KeyboardScroll";
 import Text from "@/components/ui/Text";
+import LogoMark from "@/components/partner/LogoMark";
 import { FormMessage } from "@/components/ui/Field";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
 import { enter } from "@/motion";
@@ -67,7 +68,7 @@ export default function PhoneEntry() {
 
             <View className="flex-row items-center gap-[10px]">
               <View className="size-9 items-center justify-center rounded-[11px] bg-card">
-                <Bike size={20} color={palette.orange} strokeWidth={1.8} />
+                <LogoMark width={28} />
               </View>
               <Text className="font-jakarta-bold text-label text-white">Yulo Delivery</Text>
             </View>

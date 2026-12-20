@@ -1,7 +1,7 @@
 // Yulo Delivery Partner Terms and Conditions, word for word from the client's document
 // "Yulo Delivery Partner Terms and Conditions.pdf" (received 2026-12-16). The document also has a
-// Hindi line under each clause; the app is English only (client decision, 2026-12-07), so only
-// the English text is here. Change the wording only when the client sends a new version.
+// Hindi line under each clause: those are in partnerTerms.hi.js, paired by clause number. Change
+// the wording only when the client sends a new version.
 
 export const PARTNER_TERMS_TITLE = "Terms & Conditions";
 

@@ -130,7 +130,7 @@ Confirm each mapping by reading the screen before restyling it.
 3. **Notifications**: build the inbox backend (list + unread count + mark read) in `yulo_backend`.
 4. **Extra screens** (veg checkpoint, training, bank, selfie, fleet change, report issue): keep, restyled.
 5. **Figma-only ideas** (account standing, paid wait, locked bonus, heat break, unreachable customer): not in this build.
-6. **SOS**: NOT on every screen; it stays on Help only (dials 112). **Past order history: build it** (Orders tab). **Language**: English only.
+6. **SOS**: NOT on every screen; it stays on Help only (dials 112). **Past order history: build it** (Orders tab). **Language**: English only, except the Terms & Conditions page, which also has Hindi (client, 2026-12-20).
 7. **Splash**: add the prototype's animated splash. Figma is not updated.
 
 Backend work runs against a LOCAL backend + local MongoDB (user decision, 2026-12-07); never against the shared cloud database.

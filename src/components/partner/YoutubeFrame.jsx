@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Linking } from "react-native";
+import * as ScreenOrientation from "expo-screen-orientation";
 import { WebView } from "react-native-webview";
 
 import { PLAYER_ORIGIN, playerHtml, playerMessage } from "@/lib/youtubePlayer";
@@ -14,12 +16,27 @@ function keepInside({ url, isTopFrame }) {
   return false;
 }
 
+// Full screen turns the phone sideways, whatever its auto-rotate setting; the rest of the app is
+// upright only (app.json `orientation`).
+const turn = (sideways) =>
+  ScreenOrientation.lockAsync(
+    sideways ? ScreenOrientation.OrientationLock.LANDSCAPE : ScreenOrientation.OrientationLock.PORTRAIT_UP,
+  ).catch(() => {});
+
 export default function YoutubeFrame({ youtubeId, title, autoplay, onMessage }) {
+  // Also upright again if the player goes away while in full screen.
+  useEffect(() => () => void turn(false), []);
+
+  function handleMessage(type) {
+    if (type === "fullscreen" || type === "inline") turn(type === "fullscreen");
+    else onMessage(type);
+  }
+
   return (
     <WebView
       source={{ html: playerHtml(youtubeId, { autoplay }), baseUrl: PLAYER_ORIGIN }}
       originWhitelist={["*"]}
-      onMessage={(e) => onMessage(playerMessage(e.nativeEvent.data))}
+      onMessage={(e) => handleMessage(playerMessage(e.nativeEvent.data))}
       onError={() => onMessage("error")}
       // Android ends a WebView's process when memory is short; without this the app closes too.
       onRenderProcessGone={() => onMessage("error")}

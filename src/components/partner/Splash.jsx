@@ -3,12 +3,12 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { StatusBar } from "expo-status-bar";
-import { Bike } from "lucide-react-native";
 
 import Text from "@/components/ui/Text";
+import LogoMark from "@/components/partner/LogoMark";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
 import { animateTo, animateToAfter, enter, useReducedMotion } from "@/motion";
-import { palette, shadows } from "@/theme/tokens";
+import { shadows } from "@/theme/tokens";
 
 // Launch splash (prototype `#s-splash`; spec Flow 1 "Splash: logo animates in, moves on by
 // itself after 2.3 s, with a fade. No tap needed").
@@ -97,7 +97,7 @@ export default function Splash({ onDone }) {
         className="absolute size-24 items-center justify-center self-center rounded-[28px] bg-white"
         style={[{ top: cy - 48 }, shadows.logo]}
       >
-        <Bike size={52} color={palette.orange} strokeWidth={1.8} />
+        <LogoMark width={72} />
       </Animated.View>
 
       <Animated.View entering={enter.rise({ delay: 350 })} className="absolute left-0 right-0 items-center" style={{ top: cy + 72 }}>
