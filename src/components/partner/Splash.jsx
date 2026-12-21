@@ -3,12 +3,13 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { StatusBar } from "expo-status-bar";
+import { Heart } from "lucide-react-native";
 
 import Text from "@/components/ui/Text";
 import LogoMark from "@/components/partner/LogoMark";
 import { usePartnerAuth } from "@/context/PartnerAuthContext";
 import { animateTo, animateToAfter, enter, useReducedMotion } from "@/motion";
-import { shadows } from "@/theme/tokens";
+import { palette, shadows } from "@/theme/tokens";
 
 // Launch splash (prototype `#s-splash`; spec Flow 1 "Splash: logo animates in, moves on by
 // itself after 2.3 s, with a fade. No tap needed").
@@ -105,8 +106,15 @@ export default function Splash({ onDone }) {
         <Text className="font-jakarta-medium text-body text-onbrand-muted">Delivery Partner</Text>
       </Animated.View>
 
-      <Animated.View entering={enter.rise({ delay: 600 })} className="absolute bottom-[58px] left-0 right-0 items-center px-6">
+      <Animated.View entering={enter.rise({ delay: 600 })} className="absolute bottom-[40px] left-0 right-0 items-center px-6">
         <Text className="text-center text-label text-onbrand-muted">Deliver more. Earn more. On your schedule.</Text>
+        <View className="my-2.5 h-px w-8 bg-white/35" />
+        <View className="flex-row items-center">
+          <Text className="font-jakarta-medium text-caption text-onbrand-muted">Made with love </Text>
+          <Heart size={12} color={palette.white} fill={palette.white} />
+          <Text className="font-jakarta-medium text-caption text-onbrand-muted"> in </Text>
+          <Text className="font-jakarta-bold text-caption text-white">Hazaribag</Text>
+        </View>
       </Animated.View>
     </Animated.View>
   );
